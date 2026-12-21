@@ -193,6 +193,7 @@ class Scope:
     at_end_expr: Expr | None = None
     at_env: LexicalEnv | None = None
     file_path: Path | None = None
+    origin_stmt: ScopeStmt | None = None
 
     members: dict[str, Any] = field(default_factory=dict)
     use_stmts: list[UseStmt] = field(default_factory=list)
@@ -485,6 +486,7 @@ class Assembler:
             at_start_expr=st.start_expr,
             at_end_expr=st.end_expr,
             at_env=env,
+            origin_stmt=st,
             raw_stmts=list(st.body),
             resolved=(kind == "anchored"),
         )
@@ -765,10 +767,10 @@ class Assembler:
     def _find_or_create_child(self, parent: Scope, st: ScopeStmt, env: LexicalEnv) -> Scope:
         if st.name is not None and st.name in parent.members:
             existing = parent.members[st.name]
-            if isinstance(existing, Scope) and existing.loc == st.loc and existing.parent is parent:
+            if isinstance(existing, Scope) and existing.origin_stmt is st and existing.parent is parent:
                 return existing
         for ch in parent.children:
-            if ch.name is None and ch.loc == st.loc and ch.parent is parent and env.tmpl_scope is None:
+            if ch.name is None and ch.origin_stmt is st and ch.parent is parent and env.tmpl_scope is None:
                 return ch
         child = self._create_child_scope(parent, st, env)
         parent.children.append(child)

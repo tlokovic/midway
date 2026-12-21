@@ -1099,9 +1099,6 @@ def main(argv: list[str] | None = None) -> int:
                 passed += 1
                 if args.verbose:
                     print(f"PASS {path.name}::{tc.name}")
-            elif mode == "out":
-                assert expect_out is not None
-                expect_out.extend(_norm_lf(line))
             else:
                 failed += 1
                 print(f"FAIL {path.name}::{tc.name} ({path}:{tc.line_no})")

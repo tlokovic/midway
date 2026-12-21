@@ -219,14 +219,24 @@ compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
     tier rules, ILP32 calling convention, and RV32 narrow-width arithmetic),
     using canonical Oasis32 upper-TPA load address `0x2006_0000` for portable
     execution tests so Stage 3 can run them natively on hardware.
-- [ ] **Python Midway Plus front-end (`python/`, `-O0` baseline):**
-  - Lower `@type`, `@struct`, `@static`, typed `@const`, `@asm_fn`, and `@fn`
-    to pure, readable Midway Core (`.core.mw`) with `@line` tags and
-    `--emit-core`, running zero layout passes (Normative Lowerability
-    Invariant).
-  - Implement a dead-simple, obviously-correct `-O0` stack-oriented codegen
-    baseline and verify 100% of Midway Plus conformance tests in the headless
-    RV32IMAC runner (plus spot-checks on real Oasis32 hardware).
+- [x] **Python Midway Plus outer front-end (`python/mw_plus.py`, `python/midway_plus/`):**
+  - Lex/parse Midway Plus outer extensions (`@type`, `@struct`, `@static`,
+    typed `@const`, `@sizeof`/`@alignof`, `@asm_fn`, and `@fn` signatures),
+    multi-file `@import`, Stratum-1/2 `@if`/`@inst` elaboration (including
+    `@type`/`@struct` inside `@if`/`@tmpl`), type-level `@sizeof`/`@alignof`
+    (enforcing `[E711]` in `@if`), natural C `@struct` layout + cycle/field
+    checks (`E701–E706`, `E712`), and single-file `.core.mw` lowering with
+    `@line` tags and `--emit-core` chaining to `mw_core` (zero layout passes).
+  - Verify 100% of Midway Core tests (119/119) + `tests/types.mwtest` +
+    outer `tests/structs.mwtest` & `tests/plus_errors.mwtest` cases.
+- [ ] **Python Midway Plus inner `@fn` front-end & `-O0` codegen (`python/midway_plus/`):**
+  - Implement inner `@fn` lexer/parser, full type-checker (`E701–E713`,
+    `E801–E812`, definite return, narrow-width & pointer rules), and
+    dead-simple `-O0` static-frame codegen (no mid-function `sp` movement,
+    tail pools for `static`s and NUL-terminated string literals) lowering
+    `@fn` to readable Midway Core.
+  - Verify 100% of Midway Plus conformance tests (all 60 Plus + 119 Core) in
+    the headless `RV32IMC` runner (plus spot-checks on real Oasis32 hardware).
 - [ ] **Compact codegen optimizations (`-O1`, target ~1.05x–1.20x hand-written `RV32IMAC`):**
   - **Permanent `-O0` differential oracle:** Keep `--opt=0` intact alongside
     `--opt=1`; run every Plus conformance test under **both** `-O0` and `-O1`
