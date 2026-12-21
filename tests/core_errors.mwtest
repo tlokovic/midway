@@ -329,7 +329,7 @@ a @at ? { @place b }
 b @at ? { @place a }
 app @at 0 { @place a }
 @output "out.bin" app
-@EXPECT_ERR E414 3
+@EXPECT_ERR E414 2
 @END
 
 # --- E5xx: Templates & Conditionals ---

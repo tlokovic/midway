@@ -81,7 +81,7 @@ and validated on a small vertical slice of real Oasis32 targets.
     and `tests/core_errors.mwtest` (covering `E1xx–E6xx`).
   - *(Defer `midway/oasis32/CMakeLists.txt` until Oasis32 build targets exist,
     matching `itty`.)*
-- [ ] **Python Midway Core implementation (`python/`):**
+- [x] **Python Midway Core implementation (`python/`):**
   - Lexer (CP437, `@` directives, literals, `_` separators, escapes, `@line`).
   - Stratum-1 static indexer (`@import` with cyclic deduplication, `@use`,
     pure `@const` with 64-bit arithmetic/comparisons/ternary, `@tmpl`).
