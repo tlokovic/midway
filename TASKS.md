@@ -141,7 +141,7 @@ and validated on a small vertical slice of real Oasis32 targets.
     rows, space separators, LSB vs MSB bit order, `@tmpl`/`@if`, virtual/
     unresolved scopes, `@crc32`/`@displace`, and `[E613]`/`[E202]`/`[E505]`.
   - Implement in `python/midway_core/` and verify 100% of suites pass.
-- [ ] **Build plumbing (`--depfile`, `oasis32_add_midway_bios`, `oasis32_bios_norelax`):**
+- [x] **Build plumbing (`--depfile`, `oasis32_add_midway_bios`, `oasis32_bios_norelax`):**
   - Add `--depfile <out.d>` to `mw_core.py` (recording transitive `@import`
     and `@incbin` inputs in Ninja/Make depfile format) with tests.
   - Wire `--depfile` into `Oasis32/cmake/midway.cmake` for all Midway targets

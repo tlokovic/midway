@@ -644,7 +644,40 @@ sys.exit(2)
         assert not ok3, "fail_wrong_err_line unexpectedly passed"
         assert "expected E301 at line 99" in detail3, detail3
 
-    print("mw_test.py self-test: PASS (4/4 assertions)")
+        # Verify mw_core.py --depfile tracks transitive @import and @incbin
+        dep_dir = tmp_p / "dep test"
+        (dep_dir / "sub").mkdir(parents=True)
+        (dep_dir / "sub" / "asset.bin").write_bytes(b"\xAA\xBB")
+        (dep_dir / "sub" / "mod.mw").write_text(
+            'blob @at ? {\n    @incbin "asset.bin"\n}\n',
+            encoding="cp437",
+        )
+        (dep_dir / "entry.mw").write_text(
+            'm @import "sub/mod.mw"\nimg @at 0 {\n    @place m::blob\n}\n@output "out.bin" img\n',
+            encoding="cp437",
+        )
+        dep_file = dep_dir / "out.bin.d"
+        out_bin = dep_dir / "out.bin"
+        proc = subprocess.run(
+            [
+                *_DEFAULT_CORE,
+                "--out-dir",
+                str(dep_dir),
+                "--depfile",
+                str(dep_file),
+                "--depfile-target",
+                str(out_bin),
+                str(dep_dir / "entry.mw"),
+            ],
+            capture_output=True,
+        )
+        assert proc.returncode == 0, proc.stderr.decode("cp437", errors="replace")
+        assert out_bin.read_bytes() == b"\xAA\xBB"
+        dep_txt = dep_file.read_text(encoding="utf-8")
+        assert "dep\\ test/out.bin:" in dep_txt, dep_txt
+        assert "entry.mw" in dep_txt and "sub/mod.mw" in dep_txt and "sub/asset.bin" in dep_txt, dep_txt
+
+    print("mw_test.py self-test: PASS (5/5 assertions)")
     return 0
 
 

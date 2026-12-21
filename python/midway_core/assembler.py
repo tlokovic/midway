@@ -229,6 +229,23 @@ class Assembler:
         self.incbin_files: list[Path] = []
         self.expansion_steps = 0
 
+    def input_files(self) -> list[Path]:
+        """Return deduplicated list of all input files (entry, @import, @incbin)."""
+        seen: set[str] = set()
+        result: list[Path] = []
+        for mod in self.module_order:
+            if mod.file_path is not None:
+                key = self._norm_file_key(mod.file_path)
+                if key not in seen:
+                    seen.add(key)
+                    result.append(mod.file_path)
+        for p in self.incbin_files:
+            key = self._norm_file_key(p)
+            if key not in seen:
+                seen.add(key)
+                result.append(p)
+        return result
+
     # --- Public Entry Point ---
 
     def assemble(
