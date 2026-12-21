@@ -74,6 +74,276 @@ if TYPE_CHECKING:
 
 _CALLEE_SAVED_POOL = ("s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11")
 _TEMP_POOL = ("t3", "t4", "t5", "t6")
+_RVC_PRIME = frozenset({"s0", "s1", "a0", "a1", "a2", "a3", "a4", "a5"})
+
+
+def _est_insn_max_bytes(text: str) -> int:
+    s = text.strip()
+    if not s or s.endswith(":"):
+        return 0
+    op = s.split(None, 1)[0]
+    if op in ("li", "la", "call", "tail"):
+        return 8
+    return 4
+
+
+def _peephole(insns: list[tuple[SourceLoc | None, str]]) -> list[tuple[SourceLoc | None, str]]:
+    """2-instruction peephole optimizer on lowered Midway Core RV32IM instructions."""
+    import re
+
+    out = list(insns)
+    changed = True
+    while changed:
+        changed = False
+        nxt: list[tuple[SourceLoc | None, str]] = []
+        i = 0
+        n = len(out)
+        while i < n:
+            loc, s = out[i]
+            t = s.strip()
+
+            # Single-instruction cleanups
+            m_mv = re.fullmatch(r"mv\s+(\w+),\s*(\w+)", t)
+            if m_mv and m_mv.group(1) == m_mv.group(2):
+                changed = True
+                i += 1
+                continue
+            m_addi0 = re.fullmatch(r"addi\s+(\w+),\s*(\w+),\s*0", t)
+            if m_addi0 and m_addi0.group(1) == m_addi0.group(2):
+                changed = True
+                i += 1
+                continue
+            m_bne0 = re.fullmatch(r"bne\s+(\w+),\s*zero,\s*(\w+)", t)
+            if m_bne0:
+                nxt.append((loc, f"bnez {m_bne0.group(1)}, {m_bne0.group(2)}"))
+                changed = True
+                i += 1
+                continue
+            m_beq0 = re.fullmatch(r"beq\s+(\w+),\s*zero,\s*(\w+)", t)
+            if m_beq0:
+                nxt.append((loc, f"beqz {m_beq0.group(1)}, {m_beq0.group(2)}"))
+                changed = True
+                i += 1
+                continue
+
+            if i + 1 < n:
+                loc2, s2 = out[i + 1]
+                t2 = s2.strip()
+
+                # 1. `j L` followed immediately by `L:`
+                m_j = re.fullmatch(r"j\s+(\w+)", t)
+                if m_j and t2 == f"{m_j.group(1)}:":
+                    changed = True
+                    i += 1
+                    continue
+
+                # 2. `mv a, b` followed by `mv b, a` -> drop second
+                m_mv2 = re.fullmatch(r"mv\s+(\w+),\s*(\w+)", t2)
+                if m_mv and m_mv2 and m_mv.group(1) == m_mv2.group(2) and m_mv.group(2) == m_mv2.group(1):
+                    nxt.append((loc, s))
+                    changed = True
+                    i += 2
+                    continue
+
+                # 3. `sw r, off(base)` followed by `lw r, off(base)` -> drop lw
+                m_sw = re.fullmatch(r"sw\s+(\w+),\s*(-?\d+\(\w+\))", t)
+                m_lw = re.fullmatch(r"lw\s+(\w+),\s*(-?\d+\(\w+\))", t2)
+                if m_sw and m_lw and m_sw.group(1) == m_lw.group(1) and m_sw.group(2) == m_lw.group(2):
+                    nxt.append((loc, s))
+                    changed = True
+                    i += 2
+                    continue
+
+                # 4. `lbu r, ...` followed by `andi r, r, 255` -> drop redundant mask
+                m_lbu = re.fullmatch(r"lbu\s+(\w+),.*", t)
+                m_mask8 = re.fullmatch(r"andi\s+(\w+),\s*(\w+),\s*255", t2)
+                if m_lbu and m_mask8 and m_lbu.group(1) == m_mask8.group(1) == m_mask8.group(2):
+                    nxt.append((loc, s))
+                    changed = True
+                    i += 2
+                    continue
+
+                # 5. `li t0, IMM` followed by `mv dst, t0` (when next insn doesn't read t0)
+                m_li = re.fullmatch(r"li\s+t0,\s*(-?\d+)", t)
+                if m_li and m_mv2 and m_mv2.group(2) == "t0" and m_mv2.group(1) != "t0":
+                    if _t0_dead_at(out, i + 2):
+                        nxt.append((loc, f"li {m_mv2.group(1)}, {m_li.group(1)}"))
+                        changed = True
+                        i += 2
+                        continue
+
+                # 6. `mv t0, src` followed by `mv dst, t0` (when t0 is dead after)
+                if m_mv and m_mv.group(1) == "t0" and m_mv2 and m_mv2.group(2) == "t0" and m_mv2.group(1) != "t0":
+                    if _t0_dead_at(out, i + 2):
+                        nxt.append((loc, f"mv {m_mv2.group(1)}, {m_mv.group(2)}"))
+                        changed = True
+                        i += 2
+                        continue
+
+            nxt.append((loc, s))
+            i += 1
+        out = nxt
+    return out
+
+
+def _t0_dead_at(insns: list[tuple[SourceLoc | None, str]], idx: int) -> bool:
+    """Conservative check that `t0` is definitely overwritten or unused starting at `idx`."""
+    if idx >= len(insns):
+        return True
+    t = insns[idx][1].strip()
+    if t.endswith(":") or t.startswith(("j ", "ret", "call ", "lw t0,", "lbu t0,", "lb t0,", "lhu t0,", "lh t0,", "li t0,", "la t0,", "mv t0,", "addi sp,")):
+        return True
+    return False
+
+
+def _compress_rvc(insns: list[tuple[SourceLoc | None, str]]) -> list[tuple[SourceLoc | None, str]]:
+    """Direct RV32C (`c.*`) compression pass for `@fn` instructions (when not inside `@norvc`)."""
+    import re
+
+    # Precompute conservative byte offsets for intra-function labels
+    offsets: list[int] = []
+    label_off: dict[str, int] = {}
+    cur = 0
+    for _, s in insns:
+        offsets.append(cur)
+        st = s.strip()
+        if st.endswith(":"):
+            label_off[st[:-1]] = cur
+        cur += _est_insn_max_bytes(st)
+
+    out: list[tuple[SourceLoc | None, str]] = []
+    for idx, (loc, s) in enumerate(insns):
+        t = s.strip()
+        c = _try_compress_one(t, offsets[idx], label_off, re)
+        out.append((loc, c if c is not None else s))
+    return out
+
+
+def _try_compress_one(t: str, cur_off: int, label_off: dict[str, int], re: Any) -> str | None:
+    if t == "ret":
+        return "c.jr ra"
+
+    m = re.fullmatch(r"mv\s+(\w+),\s*(\w+)", t)
+    if m and m.group(1) != "zero" and m.group(2) != "zero":
+        return f"c.mv {m.group(1)}, {m.group(2)}"
+
+    m = re.fullmatch(r"li\s+(\w+),\s*(-?\d+)", t)
+    if m and m.group(1) != "zero":
+        imm = int(m.group(2))
+        if -32 <= imm <= 31:
+            return f"c.li {m.group(1)}, {imm}"
+
+    m = re.fullmatch(r"addi\s+(\w+),\s*(\w+),\s*(-?\d+)", t)
+    if m:
+        rd, rs1, imm = m.group(1), m.group(2), int(m.group(3))
+        if rd == "sp" and rs1 == "sp" and imm != 0 and (imm % 16) == 0 and -512 <= imm <= 496:
+            return f"c.addi16sp sp, {imm}"
+        if rd == rs1 and rd != "zero" and imm != 0 and -32 <= imm <= 31:
+            return f"c.addi {rd}, {imm}"
+        if rs1 == "sp" and rd in _RVC_PRIME and (imm % 4) == 0 and 4 <= imm <= 1020:
+            return f"c.addi4spn {rd}, sp, {imm}"
+
+    m = re.fullmatch(r"add\s+(\w+),\s*(\w+),\s*(\w+)", t)
+    if m:
+        rd, rs1, rs2 = m.group(1), m.group(2), m.group(3)
+        if rd != "zero" and rd == rs1 and rs2 != "zero":
+            return f"c.add {rd}, {rs2}"
+        if rd != "zero" and rd == rs2 and rs1 != "zero":
+            return f"c.add {rd}, {rs1}"
+
+    m = re.fullmatch(r"(sub|and|or|xor)\s+(\w+),\s*(\w+),\s*(\w+)", t)
+    if m:
+        op, rd, rs1, rs2 = m.group(1), m.group(2), m.group(3), m.group(4)
+        if rd in _RVC_PRIME and rd == rs1 and rs2 in _RVC_PRIME:
+            return f"c.{op} {rd}, {rs2}"
+        if op != "sub" and rd in _RVC_PRIME and rd == rs2 and rs1 in _RVC_PRIME:
+            return f"c.{op} {rd}, {rs1}"
+
+    m = re.fullmatch(r"andi\s+(\w+),\s*(\w+),\s*(-?\d+)", t)
+    if m and m.group(1) == m.group(2) and m.group(1) in _RVC_PRIME:
+        imm = int(m.group(3))
+        if -32 <= imm <= 31:
+            return f"c.andi {m.group(1)}, {imm}"
+
+    m = re.fullmatch(r"slli\s+(\w+),\s*(\w+),\s*(\d+)", t)
+    if m and m.group(1) == m.group(2) and m.group(1) != "zero":
+        sh = int(m.group(3))
+        if 1 <= sh <= 31:
+            return f"c.slli {m.group(1)}, {sh}"
+
+    m = re.fullmatch(r"(srli|srai)\s+(\w+),\s*(\w+),\s*(\d+)", t)
+    if m and m.group(2) == m.group(3) and m.group(2) in _RVC_PRIME:
+        sh = int(m.group(4))
+        if 1 <= sh <= 31:
+            return f"c.{m.group(1)} {m.group(2)}, {sh}"
+
+    m = re.fullmatch(r"lw\s+(\w+),\s*(\d+)\((\w+)\)", t)
+    if m:
+        rd, off, base = m.group(1), int(m.group(2)), m.group(3)
+        if base == "sp" and rd != "zero" and (off % 4) == 0 and 0 <= off <= 252:
+            return f"c.lwsp {rd}, {off}(sp)"
+        if rd in _RVC_PRIME and base in _RVC_PRIME and (off % 4) == 0 and 0 <= off <= 124:
+            return f"c.lw {rd}, {off}({base})"
+
+    m = re.fullmatch(r"sw\s+(\w+),\s*(\d+)\((\w+)\)", t)
+    if m:
+        rs2, off, base = m.group(1), int(m.group(2)), m.group(3)
+        if base == "sp" and (off % 4) == 0 and 0 <= off <= 252:
+            return f"c.swsp {rs2}, {off}(sp)"
+        if rs2 in _RVC_PRIME and base in _RVC_PRIME and (off % 4) == 0 and 0 <= off <= 124:
+            return f"c.sw {rs2}, {off}({base})"
+
+    m = re.fullmatch(r"jalr\s+ra,\s*(\w+),\s*0", t)
+    if m and m.group(1) != "zero":
+        return f"c.jalr {m.group(1)}"
+
+    m = re.fullmatch(r"jr\s+(\w+)", t)
+    if m and m.group(1) != "zero":
+        return f"c.jr {m.group(1)}"
+
+    m = re.fullmatch(r"(beqz|bnez)\s+(\w+),\s*(\w+)", t)
+    if m and m.group(2) in _RVC_PRIME and m.group(3) in label_off:
+        if abs(label_off[m.group(3)] - cur_off) <= 240:
+            return f"c.{m.group(1)} {m.group(2)}, {m.group(3)}"
+
+    m = re.fullmatch(r"j\s+(\w+)", t)
+    if m and m.group(1) in label_off:
+        if abs(label_off[m.group(1)] - cur_off) <= 2000:
+            return f"c.j {m.group(1)}"
+
+    return None
+
+
+def emit_save_restore_stubs(
+    stub_counts: set[int], pad: str, add_line: Any, compress: bool = True
+) -> None:
+    """Emit shared `-msave-restore` prologue/epilogue stubs for a layout scope."""
+    for k in sorted(stub_counts):
+        # k = number of s-regs (s0..s{k-1}) + ra
+        save_regs = ["ra", *[f"s{i}" for i in range(k)]]
+        frame_sz = align_up(4 * len(save_regs), 16)
+        add_line(f"{pad}@align 4")
+        add_line(f"{pad}__mw_save_s{k}:")
+        save_insns: list[tuple[SourceLoc | None, str]] = [
+            (None, f"addi sp, sp, -{frame_sz}"),
+            *[(None, f"sw {r}, {frame_sz - 4 * (i + 1)}(sp)") for i, r in enumerate(save_regs)],
+            (None, "jr t0"),
+        ]
+        if compress:
+            save_insns = _compress_rvc(save_insns)
+        for _, insn in save_insns:
+            add_line(f"{pad}  {insn}")
+
+        add_line(f"{pad}__mw_restore_s{k}:")
+        rest_insns: list[tuple[SourceLoc | None, str]] = [
+            *[(None, f"lw {r}, {frame_sz - 4 * (i + 1)}(sp)") for i, r in enumerate(save_regs)],
+            (None, f"addi sp, sp, {frame_sz}"),
+            (None, "ret"),
+        ]
+        if compress:
+            rest_insns = _compress_rvc(rest_insns)
+        for _, insn in rest_insns:
+            add_line(f"{pad}  {insn}")
 
 
 @dataclass
@@ -92,11 +362,14 @@ def lower_fn_o1(
     multi: bool,
     add_line: Any,
     emit_line_tag: Any,
+    *,
+    in_norvc: bool = False,
+    opt_ctx: Any = None,
 ) -> None:
-    """Parse, type-check, and lower a single `@fn` at `-O1` to Midway Core."""
+    """Parse, type-check, and lower a single `@fn` at `--opt size` to Midway Core."""
     tokens = tokenize_fn(sym.stmt.body_text, sym.stmt.body_loc)
     body = FnParser(tokens).parse_body()
-    lowerer = _FnLowererO1(compiler, sym, multi)
+    lowerer = _FnLowererO1(compiler, sym, multi, in_norvc=in_norvc, opt_ctx=opt_ctx)
     lowerer.compile_o1(body, pad, add_line, emit_line_tag)
 
 
@@ -198,8 +471,18 @@ def _is_scalar(ty: MType) -> bool:
 
 
 class _FnLowererO1(_FnLowererO0):
-    def __init__(self, compiler: PlusCompiler, sym: FnSym, multi: bool) -> None:
+    def __init__(
+        self,
+        compiler: PlusCompiler,
+        sym: FnSym,
+        multi: bool,
+        *,
+        in_norvc: bool = False,
+        opt_ctx: Any = None,
+    ) -> None:
         super().__init__(compiler, sym, multi)
+        self.in_norvc: bool = in_norvc
+        self.opt_ctx: Any = opt_ctx
         self.is_leaf: bool = True
         self.addr_taken: set[str] = set()
 
@@ -356,17 +639,99 @@ class _FnLowererO1(_FnLowererO0):
         if self.insns and self.insns[-1][1] == f"j {self.epilogue_lbl}":
             self.insns.pop()
 
-        # Compute final frame size
+        # Run 2-instruction peephole pass on body
+        self.insns = _peephole(self.insns)
+        if self.insns and self.insns[-1][1] == f"j {self.epilogue_lbl}":
+            self.insns.pop()
+
+        # Compute final frame size and check whether shared save/restore stubs apply
         save_regs: list[str] = []
         if not self.is_leaf:
             save_regs.append("ra")
         save_regs.extend(self.used_s_regs)
 
-        if self.next_sp_off == 0 and not save_regs:
+        use_stub = False
+        stub_k = len(self.used_s_regs)
+        if (
+            not self.is_leaf
+            and not self.in_norvc
+            and self.opt_ctx is not None
+            and self.opt_ctx.fn_count >= 2
+            and stub_k >= 3
+            and self.used_s_regs == [f"s{i}" for i in range(stub_k)]
+        ):
+            use_stub = True
+            self.opt_ctx.used_stubs.add(stub_k)
+
+        if use_stub:
+            local_frame = align_up(self.next_sp_off, 16) if self.next_sp_off > 0 else 0
+            frame_size = local_frame
+        elif self.next_sp_off == 0 and not save_regs:
             frame_size = 0
         else:
             raw_sz = align_up(self.next_sp_off, 4) + 4 * len(save_regs)
             frame_size = align_up(raw_sz, 16)
+
+        # Build complete function instruction stream (prologue + body + epilogue)
+        full_insns: list[tuple[SourceLoc | None, str]] = []
+        if use_stub:
+            full_insns.append((None, f"jal t0, __mw_save_s{stub_k}"))
+            if frame_size > 0:
+                if frame_size <= 2048:
+                    full_insns.append((None, f"addi sp, sp, -{frame_size}"))
+                else:
+                    full_insns.append((None, f"li t6, -{frame_size}"))
+                    full_insns.append((None, "add sp, sp, t6"))
+        elif frame_size > 0:
+            if frame_size <= 2048:
+                full_insns.append((None, f"addi sp, sp, -{frame_size}"))
+            else:
+                full_insns.append((None, f"li t6, -{frame_size}"))
+                full_insns.append((None, "add sp, sp, t6"))
+            for idx, r in enumerate(save_regs):
+                sp_off = frame_size - 4 * (idx + 1)
+                if sp_off <= 2047:
+                    full_insns.append((None, f"sw {r}, {sp_off}(sp)"))
+                else:
+                    full_insns.append((None, f"li t6, {sp_off}"))
+                    full_insns.append((None, "add t6, sp, t6"))
+                    full_insns.append((None, f"sw {r}, 0(t6)"))
+
+        uses_epilogue = any(self.epilogue_lbl in text for _, text in self.insns)
+        full_insns.extend(self.insns)
+
+        if uses_epilogue:
+            full_insns.append((None, f"{self.epilogue_lbl}:"))
+
+        if use_stub:
+            if frame_size > 0:
+                if frame_size <= 2047:
+                    full_insns.append((None, f"addi sp, sp, {frame_size}"))
+                else:
+                    full_insns.append((None, f"li t6, {frame_size}"))
+                    full_insns.append((None, "add sp, sp, t6"))
+            full_insns.append((None, f"j __mw_restore_s{stub_k}"))
+        else:
+            if frame_size > 0:
+                for idx, r in enumerate(save_regs):
+                    sp_off = frame_size - 4 * (idx + 1)
+                    if sp_off <= 2047:
+                        full_insns.append((None, f"lw {r}, {sp_off}(sp)"))
+                    else:
+                        full_insns.append((None, f"li t6, {sp_off}"))
+                        full_insns.append((None, "add t6, sp, t6"))
+                        full_insns.append((None, f"lw {r}, 0(t6)"))
+                if frame_size <= 2047:
+                    full_insns.append((None, f"addi sp, sp, {frame_size}"))
+                else:
+                    full_insns.append((None, f"li t6, {frame_size}"))
+                    full_insns.append((None, "add sp, sp, t6"))
+            full_insns.append((None, "ret"))
+
+        # Run peephole once more on full stream, then RV32C compress (unless inside @norvc)
+        full_insns = _peephole(full_insns)
+        if not self.in_norvc:
+            full_insns = _compress_rvc(full_insns)
 
         # Emit lowered Midway Core function block
         emit_line_tag(self.sym.loc, pad, pin=True)
@@ -375,29 +740,10 @@ class _FnLowererO1(_FnLowererO0):
         add_line(f"{pad}{{")
         ipad = pad + "  "
 
-        # Prologue
-        if frame_size > 0:
-            self._emit_sp_adj_lines(-frame_size, ipad, add_line)
-            for idx, r in enumerate(save_regs):
-                self._emit_frame_reg_op("sw", r, frame_size - 4 * (idx + 1), ipad, add_line)
-
-        # Body instructions
-        uses_epilogue = False
-        for loc, text in self.insns:
-            if self.epilogue_lbl in text:
-                uses_epilogue = True
+        for loc, text in full_insns:
             if loc is not None:
                 emit_line_tag(loc, ipad, pin=True)
             add_line(f"{ipad}{text}")
-
-        # Epilogue
-        if uses_epilogue:
-            add_line(f"{ipad}{self.epilogue_lbl}:")
-        if frame_size > 0:
-            for idx, r in enumerate(save_regs):
-                self._emit_frame_reg_op("lw", r, frame_size - 4 * (idx + 1), ipad, add_line)
-            self._emit_sp_adj_lines(frame_size, ipad, add_line)
-        add_line(f"{ipad}ret")
 
         # Tail pool: local statics
         for ps in self.pool_statics:
@@ -407,7 +753,7 @@ class _FnLowererO1(_FnLowererO0):
             add_line(f"{ipad}{ps.label}:")
             self._emit_pool_static_data(ps.ty, ps.init, ps.loc, ipad, add_line)
 
-        # Tail pool: NUL-terminated string literals
+        # Tail pool: per-function strings (only when no per-scope dedup pool is active)
         for slbl, raw in self.pool_strings:
             add_line(f"{ipad}{slbl}:")
             add_line(f"{ipad}@text {escape_bytes(raw + b'\x00')}")
@@ -893,6 +1239,12 @@ class _FnLowererO1(_FnLowererO0):
         return super()._gen_path_expr(expr, expected)
 
     def _gen_expr(self, expr: FnExpr, expected: MType | None) -> MType:
+        # Cross-function deduplicated string literal pool
+        if isinstance(expr, FnStrLit) and self.opt_ctx is not None:
+            lbl = self.opt_ctx.intern_string(expr.value)
+            self._emit(f"la t0, {lbl}", expr.loc)
+            return TPtr(TPrim("u8"))
+
         # Fold `p.field`, `s.field`, `*p`, `arr[const]` into single `load t0, off(reg)`
         if isinstance(expr, (FnFieldExpr, FnIndexExpr)) or (
             isinstance(expr, FnUnaryExpr) and expr.op == "*"

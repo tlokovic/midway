@@ -248,7 +248,7 @@ compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
   - Immediate ALU (`addi`/`andi`/`ori`/`xori`/`slli`/`srli`/`srai`), struct/
     array offset (`off(reg)`), compare-branch (`beq`/`bne`/`blt`/`bge`), and
     in-place register compound-assignment folding.
-- [ ] **Compact codegen (`--opt size`) — RV32C compression, peephole & size polishing (`python/midway_plus/`):**
+- [x] **Compact codegen (`--opt size`) — RV32C compression, peephole & size polishing (`python/midway_plus/`):**
   - Direct `RV32C` (`c.*`) emission from `@fn` codegen (honoring enclosing
     `@norvc { ... }`).
   - 2-instruction peephole pass (redundant `mv`, `j L; L:`, store-then-load,

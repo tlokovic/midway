@@ -312,9 +312,10 @@ Normative error codes [E###] are cataloged in `help midway-errors`.
           the shift count to low 5 bits (shamt & 31); >> is arithmetic (sra)
           on signed types and logical (srl) on unsigned types; narrow <<
           masks/sign-extends back to 8 or 16 bits.
-    - String literals inside @fn emit NUL-terminated CP437 bytes into the
-      function's tail pool (in deterministic source order; no string
-      deduplication in v1) and evaluate to *u8.
+    - String literals inside @fn emit NUL-terminated CP437 bytes and evaluate
+      to *u8. String literals are immutable and may be deduplicated (sharing
+      storage across uses or functions); copy into a mutable @static or stack
+      buffer if mutation is needed.
 
   3.5 Illustrative Example
     @tmpl oaex_v1_file(app, entry) {

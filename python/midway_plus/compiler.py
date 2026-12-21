@@ -211,6 +211,22 @@ class _ExpandedNorvc(Stmt):
 
 
 @dataclass
+class _ScopeOptCtx:
+    fn_count: int = 0
+    str_pool: dict[bytes, str] = field(default_factory=dict)
+    str_order: list[tuple[str, bytes]] = field(default_factory=list)
+    used_stubs: set[int] = field(default_factory=set)
+
+    def intern_string(self, raw: bytes) -> str:
+        if raw in self.str_pool:
+            return self.str_pool[raw]
+        lbl = f"__mw_str_{len(self.str_order) + 1}"
+        self.str_pool[raw] = lbl
+        self.str_order.append((lbl, raw))
+        return lbl
+
+
+@dataclass
 class Scope:
     name: str | None
     kind: str  # "namespace" | "anchored" | "pending"
@@ -1618,7 +1634,24 @@ class PlusCompiler:
                     tpath = self._lower_path(PathExpr(st.rooted, st.parts, st.loc), sc_env, multi)
                     add_line(f"{pad}{prefix}@use {tpath}")
 
-        self._emit_elab_stmts(sc.elab_stmts, indent, multi, add_line, emit_line_tag)
+        opt_ctx: _ScopeOptCtx | None = None
+        if sc.kind != "namespace" and self.opt_mode != "basic":
+            fn_cnt = sum(1 for es in sc.elab_stmts if isinstance(es.stmt, FnStmt))
+            opt_ctx = _ScopeOptCtx(fn_count=fn_cnt)
+
+        self._emit_elab_stmts(
+            sc.elab_stmts, indent, multi, add_line, emit_line_tag, in_norvc=False, opt_ctx=opt_ctx
+        )
+
+        # Emit per-scope deduplicated string pool and shared save/restore stubs
+        if opt_ctx is not None:
+            if opt_ctx.used_stubs:
+                from .fn_codegen_o1 import emit_save_restore_stubs
+
+                emit_save_restore_stubs(opt_ctx.used_stubs, pad, add_line, compress=True)
+            for slbl, raw in opt_ctx.str_order:
+                add_line(f"{pad}{slbl}:")
+                add_line(f"{pad}@text {escape_bytes(raw + b'\x00')}")
 
     def _emit_elab_stmts(
         self,
@@ -1627,6 +1660,8 @@ class PlusCompiler:
         multi: bool,
         add_line: Any,
         emit_line_tag: Any,
+        in_norvc: bool = False,
+        opt_ctx: _ScopeOptCtx | None = None,
     ) -> None:
         pad = "  " * indent
         for es in elab_stmts:
@@ -1653,7 +1688,9 @@ class PlusCompiler:
             if isinstance(st, _ExpandedNorvc):
                 emit_line_tag(st.loc, pad)
                 add_line(f"{pad}@norvc {{")
-                self._emit_elab_stmts(st.items, indent + 1, multi, add_line, emit_line_tag)
+                self._emit_elab_stmts(
+                    st.items, indent + 1, multi, add_line, emit_line_tag, in_norvc=True, opt_ctx=opt_ctx
+                )
                 add_line(f"{pad}}}")
                 continue
 
@@ -1671,14 +1708,18 @@ class PlusCompiler:
                 add_line(f"{pad}{st.name}:")
                 add_line(f"{pad}{{")
                 body_elab = [ElabStmt(bst, env) for bst in st.body]
-                self._emit_elab_stmts(body_elab, indent + 1, multi, add_line, emit_line_tag)
+                self._emit_elab_stmts(
+                    body_elab, indent + 1, multi, add_line, emit_line_tag, in_norvc=in_norvc, opt_ctx=None
+                )
                 add_line(f"{pad}}}")
                 continue
 
             if isinstance(st, FnStmt):
                 sym = env.scope.members[st.name]
                 assert isinstance(sym, FnSym)
-                self._lower_fn(sym, pad, multi, add_line, emit_line_tag)
+                self._lower_fn(
+                    sym, pad, multi, add_line, emit_line_tag, in_norvc=in_norvc, opt_ctx=opt_ctx
+                )
                 continue
 
             emit_line_tag(st.loc, pad)
@@ -1901,11 +1942,16 @@ class PlusCompiler:
         multi: bool,
         add_line: Any,
         emit_line_tag: Any,
+        *,
+        in_norvc: bool = False,
+        opt_ctx: _ScopeOptCtx | None = None,
     ) -> None:
         if self.opt_mode != "basic":
             from .fn_codegen_o1 import lower_fn_o1
 
-            lower_fn_o1(self, sym, pad, multi, add_line, emit_line_tag)
+            lower_fn_o1(
+                self, sym, pad, multi, add_line, emit_line_tag, in_norvc=in_norvc, opt_ctx=opt_ctx
+            )
         else:
             from .fn_codegen import lower_fn_o0
 

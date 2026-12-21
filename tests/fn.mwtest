@@ -377,3 +377,66 @@ app @at 0x2006_0000 {
 @EXPECT_OUT
 Midway Plus!
 @END
+
+@TEST fn_norvc_and_shared_strings_and_stubs
+@LEVEL plus
+@FILE main.mw
+@struct OutBuf {
+    len: u32,
+    data: [u8; 4092],
+}
+
+out_region @at 0x2006_F000 {
+    @static out: OutBuf
+}
+
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let a: i32 = helper1(1, 2, 3, 4);
+        let b: i32 = helper2(10, 20, 30, 40);
+        let c: i32 = norvc_add(a, b);
+        return c;
+    }
+
+    // Two non-leaf functions with >= 4 callee-saved locals + identical strings
+    @fn helper1(a: i32, b: i32, c: i32, d: i32) -> i32 {
+        puts("shared\n");
+        let s: i32 = id(a) + id(b) + id(c) + id(d);
+        return s;
+    }
+
+    @fn helper2(a: i32, b: i32, c: i32, d: i32) -> i32 {
+        puts("shared\n");
+        let s: i32 = id(a) + id(b) + id(c) + id(d);
+        return s;
+    }
+
+    @fn id(x: i32) -> i32 {
+        return x;
+    }
+
+    @fn puts(s: *u8) {
+        let p: *u8 = s;
+        while *p != 0 {
+            let n: u32 = out_region::out.len;
+            out_region::out.data[n] = *p;
+            out_region::out.len = n + 1;
+            p += 1;
+        }
+    }
+
+    // @norvc must suppress c.* emission inside @fn (otherwise [E607])
+    @norvc {
+        @fn norvc_add(x: i32, y: i32) -> i32 {
+            let z: i32 = x + y;
+            return z;
+        }
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 110
+@EXPECT_OUT
+shared
+shared
+@END
