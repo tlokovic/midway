@@ -22,6 +22,7 @@ from .parser import (
     FillStmt,
     IfStmt,
     ImportStmt,
+    IncbinStmt,
     InsnStmt,
     InstStmt,
     IntLit,
@@ -224,6 +225,7 @@ class Assembler:
         self.modules: dict[str, Scope] = {}  # normalized abs path -> root Scope
         self.module_order: list[Scope] = []
         self.outputs: list[tuple[OutputStmt, LexicalEnv, Path]] = []
+        self.incbin_files: list[Path] = []
         self.expansion_steps = 0
 
     # --- Public Entry Point ---
@@ -332,6 +334,21 @@ class Assembler:
             if cand2.is_file():
                 return cand2
         raise MidwayError("E309", loc, raw_path)
+
+    def _resolve_incbin_path(self, raw_path: str, cur_dir: Path, loc: SourceLoc) -> Path:
+        p = Path(raw_path)
+        if p.is_absolute():
+            if p.is_file():
+                return p.resolve()
+            raise MidwayError("E612", loc, raw_path)
+        cand = (cur_dir / p).resolve()
+        if cand.is_file():
+            return cand
+        for sd in self.search_dirs:
+            cand2 = (sd / p).resolve()
+            if cand2.is_file():
+                return cand2
+        raise MidwayError("E612", loc, raw_path)
 
     # --- Pass C0b: Stratum-1 Static Indexing ---
 
@@ -671,7 +688,18 @@ class Assembler:
                 # Layout-only statements check
                 if isinstance(
                     st,
-                    (LabelStmt, AlignStmt, DataStmt, TextStmt, FillStmt, Crc32Stmt, PlaceStmt, DisplaceStmt, InsnStmt),
+                    (
+                        LabelStmt,
+                        AlignStmt,
+                        DataStmt,
+                        TextStmt,
+                        IncbinStmt,
+                        FillStmt,
+                        Crc32Stmt,
+                        PlaceStmt,
+                        DisplaceStmt,
+                        InsnStmt,
+                    ),
                 ):
                     if scope.kind == "namespace":
                         raise MidwayError("E202", st.loc, "layout statement not allowed in namespace")
@@ -907,6 +935,27 @@ class Assembler:
                 self._check_overflow(scope, st.loc)
                 continue
 
+            if isinstance(st, IncbinStmt):
+                raw_path_bytes = self._eval_str(st.expr, env, st.loc, directive="@incbin")
+                raw_path = raw_path_bytes.decode("cp437")
+                base_scope = env.tmpl_scope or scope
+                if isinstance(st.expr, PathExpr) and not st.expr.rooted and len(st.expr.parts) == 1:
+                    pname = st.expr.parts[0]
+                    if pname in env.params:
+                        base_scope = env.params[pname].env.scope
+                root_fp = base_scope.root().file_path
+                cur_dir = root_fp.parent if root_fp is not None else Path(".")
+                resolved = self._resolve_incbin_path(raw_path, cur_dir, st.loc)
+                try:
+                    sz = resolved.stat().st_size
+                except OSError as exc:
+                    raise MidwayError("E612", st.loc, f"{raw_path}: {exc}") from exc
+                self.incbin_files.append(resolved)
+                scope.layout_items.append(LayoutItem("incbin", scope.pc, sz, st.loc, resolved))
+                scope.pc += sz
+                self._check_overflow(scope, st.loc)
+                continue
+
             if isinstance(st, FillStmt):
                 cnt = self._eval_expr(st.count, env, tier="layout", pc=scope.pc)
                 assert cnt is not None
@@ -1014,6 +1063,13 @@ class Assembler:
                     buf.extend(b"\x00" * item.size)
                 elif item.kind == "text":
                     buf.extend(item.payload)
+                elif item.kind == "incbin":
+                    inc_path: Path = item.payload
+                    try:
+                        data = inc_path.read_bytes()
+                    except OSError as exc:
+                        raise MidwayError("E612", item.loc, f"{inc_path}: {exc}") from exc
+                    buf.extend(data)
                 elif item.kind == "fill":
                     st, env = item.payload
                     bval = self._eval_expr(st.byte, env, tier="final", pc=item.pc)
@@ -1173,7 +1229,7 @@ class Assembler:
             raise MidwayError("E505", loc, f"parameter {name!r} expected register")
         return None
 
-    def _eval_str(self, expr: Expr, env: LexicalEnv, loc: SourceLoc) -> bytes:
+    def _eval_str(self, expr: Expr, env: LexicalEnv, loc: SourceLoc, directive: str = "@text") -> bytes:
         if isinstance(expr, StrLit):
             return expr.value
         if isinstance(expr, PathExpr) and not expr.rooted and len(expr.parts) == 1:
@@ -1183,7 +1239,7 @@ class Assembler:
                 if arg.is_str and isinstance(arg.pure_val, bytes):
                     return arg.pure_val
                 raise MidwayError("E505", arg.expr.loc, f"parameter {name!r} expected string")
-        raise MidwayError("E200", loc, "@text expects string literal")
+        raise MidwayError("E200", loc, f"{directive} expects string literal")
 
     def _try_eval_layout(self, expr: Expr, env: LexicalEnv, pc: int) -> int | None:
         try:

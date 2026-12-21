@@ -15,6 +15,7 @@ from .parser import (
     ExprOperand,
     FillStmt,
     ImportStmt,
+    IncbinStmt,
     InsnStmt,
     IntLit,
     LabelStmt,
@@ -212,6 +213,8 @@ def emit_expanded_module(asm: Assembler, mod: Scope) -> str:
                 lines.append(f"{pad}{st.directive} {vals}")
             elif isinstance(st, TextStmt):
                 lines.append(f"{pad}@text {format_expr(st.expr, env)}")
+            elif isinstance(st, IncbinStmt):
+                lines.append(f"{pad}@incbin {format_expr(st.expr, env)}")
             elif isinstance(st, FillStmt):
                 lines.append(
                     f"{pad}@fill {format_expr(st.count, env)}, {format_expr(st.byte, env)}"

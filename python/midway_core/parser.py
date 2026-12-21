@@ -181,6 +181,12 @@ class TextStmt(Stmt):
 
 
 @dataclass(frozen=True)
+class IncbinStmt(Stmt):
+    expr: Expr  # StrLit or PathExpr (tmpl param)
+    loc: SourceLoc
+
+
+@dataclass(frozen=True)
 class FillStmt(Stmt):
     count: Expr
     byte: Expr
@@ -379,6 +385,11 @@ class Parser:
                 expr = self.parse_expr()
                 self.expect_stmt_end()
                 return TextStmt(expr, tok.loc)
+            if d == "@incbin":
+                self.advance()
+                expr = self.parse_expr()
+                self.expect_stmt_end()
+                return IncbinStmt(expr, tok.loc)
             if d == "@fill":
                 self.advance()
                 cnt = self.parse_expr()

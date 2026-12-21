@@ -15,6 +15,8 @@ lines. Lines starting with '#' outside a FILE/EXPECT body are comments.
   ... source lines ...
   @FILE <another_path>
   ... optional additional imported modules ...
+  @FILE_HEX <relative_path>
+  DE AD BE EF  // optional binary asset file (raw bytes)
   @EXPECT_HEX <outfile>
   4F 41 45 58  // "OAEX" magic
   01 00 00 00  // version = 1
@@ -24,7 +26,9 @@ lines. Lines starting with '#' outside a FILE/EXPECT body are comments.
 RULES
 -----
   - Every @TEST has one or more @FILE sections (the first @FILE is the
-    entry file passed to the assembler/compiler).
+    entry file passed to the assembler/compiler). Optional @FILE_HEX sections
+    create raw binary files (using the same hex + '//' comment syntax as
+    @EXPECT_HEX; empty body creates a 0-byte file) for testing @incbin.
   - Positive tests have one or more @EXPECT_HEX <outfile> sections.
     Whitespace and '//' line comments inside @EXPECT_HEX are stripped
     before byte comparison. On mismatch, the runner reports the first

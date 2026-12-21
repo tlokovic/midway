@@ -118,13 +118,16 @@ and validated on a small vertical slice of real Oasis32 targets.
     (one tiny DOS exe such as `echo`/`cat`, one pure library + unit test such
     as `lib/rand`, and one `.oasis32-boot` target) wired through CMake,
     verifying binaries on real Oasis32 hardware.
-- [ ] **Midway Core `@incbin` directive (Spec, Conformance Tests & Python):**
-  - Spec out `@incbin "<path>"` in `helpfiles/midway-core.txt` (and
-    `helpfiles/midway-errors.txt` / `errors.txt` if any new error codes are
-    needed), covering path resolution, virtual scopes, `@tmpl` parameter
-    passing, and optional offset/length semantics.
-  - Add `.mwtest` conformance tests covering normal inclusion, search paths,
-    alignment/sizing, virtual scopes, and error cases.
+- [x] **Midway Core `@incbin` directive (Spec, Conformance Tests & Python):**
+  - Spec out path-only `@incbin "<path>"` in `helpfiles/midway-core.txt`
+    (layout scopes only, allowed in `@if`/`@tmpl`, path resolution matching
+    `@import` relative-first then `-I` search dirs, unaffected by `@line`,
+    unresolved `@at ?` scopes skip opening the file, resolved virtual scopes
+    advance `pc` without emitting bytes) and add dedicated `[E612]` in
+    `helpfiles/midway-errors.txt` and `errors.txt`.
+  - Add `.mwtest` conformance tests covering normal inclusion, 0-byte files,
+    search paths, alignment/sizing, virtual/unresolved scopes, `@crc32` +
+    `@displace`, `@tmpl` string arg, and `[E202]`/`[E612]` error cases.
   - Implement `@incbin` in `python/midway_core/` and verify 100% of suites pass.
 - [ ] **Midway Core visual bitmap syntax (Spec, Conformance Tests & Python):**
   - Spec out a builtin visual bitmap syntax for multiples-of-eight bit values

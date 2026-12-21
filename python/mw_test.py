@@ -43,6 +43,7 @@ _STR_OR_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*')
 _HARNESS_DIRECTIVES = (
     b"@TEST",
     b"@LEVEL",
+    b"@FILE_HEX",
     b"@FILE",
     b"@EXPECT_HEX",
     b"@EXPECT_ERR",
@@ -216,6 +217,19 @@ def parse_test_file(path: Path) -> list[TestCase]:
                     i += 1
                     continue
 
+                if kw == b"@FILE_HEX":
+                    flush_hex()
+                    rel = _validate_rel_path(arg, path, i + 1)
+                    if rel in files:
+                        raise ValueError(
+                            f"{path}:{i + 1}: duplicate @FILE_HEX {rel!r} in test {name!r}"
+                        )
+                    cur_file = rel
+                    files[rel] = bytearray()
+                    mode = "file_hex"
+                    i += 1
+                    continue
+
                 if kw == b"@EXPECT_HEX":
                     flush_hex()
                     rel = _validate_rel_path(arg, path, i + 1)
@@ -266,6 +280,22 @@ def parse_test_file(path: Path) -> list[TestCase]:
             if mode == "file":
                 assert cur_file is not None
                 files[cur_file].extend(_norm_lf(line))
+            elif mode == "file_hex":
+                assert cur_file is not None
+                text = s.decode("cp437")
+                code_part = text.split("//", 1)[0].strip()
+                if code_part:
+                    for tok in code_part.split():
+                        if len(tok) != 2:
+                            raise ValueError(
+                                f"{path}:{i + 1}: invalid hex byte {tok!r}"
+                            )
+                        try:
+                            files[cur_file].append(int(tok, 16))
+                        except ValueError as exc:
+                            raise ValueError(
+                                f"{path}:{i + 1}: invalid hex byte {tok!r}"
+                            ) from exc
             elif mode == "hex":
                 text = s.decode("cp437")
                 code_part = text.split("//", 1)[0].strip()

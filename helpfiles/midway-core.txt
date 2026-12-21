@@ -39,9 +39,9 @@ identical output (`help midway-plus`). Normative error codes referenced as
     - Identifiers: [A-Za-z_][A-Za-z0-9_]*. Case-sensitive.
     - All Midway Core directives and builtins begin with '@':
         @at       @align    @norvc    @u8       @i8       @u16      @i16
-        @u32      @i32      @text     @fill     @const    @place    @displace
-        @tmpl     @inst     @if       @elif     @else     @use      @crc32
-        @output   @import   @line     @pc
+        @u32      @i32      @text     @incbin   @fill     @const    @place
+        @displace @tmpl     @inst     @if       @elif     @else     @use
+        @crc32    @output   @import   @line     @pc
     - Reserved words: lowercase RISC-V mnemonics (including dotted forms
       such as fence.i, c.addi, and lr.w.aqrl, which are lexed as instruction
       mnemonics rather than general identifiers), register names
@@ -64,7 +64,8 @@ identical output (`help midway-plus`). Normative error codes referenced as
       Unterminated or multi-byte is [E102].
     - String literals: double-quoted CP437 byte sequence ("hello\n";
       unterminated is [E101]). Valid in @text "..." (raw bytes with NO
-      automatic NUL terminator), @import/@output/@line paths, and @tmpl args.
+      automatic NUL terminator), @incbin/@import/@output/@line paths, and
+      @tmpl args.
 
 3. SCOPES, NAMESPACES & NAME RESOLUTION
 ---------------------------------------
@@ -207,8 +208,8 @@ identical output (`help midway-plus`). Normative error codes referenced as
       namespace or anchored only
         [name] @at <range> { ... }.
       Layout scopes only (anchored or pending)
-        instructions, labels, @align, @norvc, @u8..@i32, @text, @fill,
-        @crc32, @place, @displace.
+        instructions, labels, @align, @norvc, @u8..@i32, @text, @incbin,
+        @fill, @crc32, @place, @displace.
 
 4. MULTI-FILE COMPOSITION (@import & @line)
 -------------------------------------------
@@ -238,7 +239,8 @@ identical output (`help midway-plus`). Normative error codes referenced as
     the logical line number (a positive integer literal) and optional
     filename reported in diagnostics for the following line. Emits zero
     bytes, introduces no symbols, and affects diagnostics only (does not
-    alter the physical directory used to resolve relative @import/@output).
+    alter the physical directory used to resolve relative
+    @import/@incbin/@output).
 
 5. LAYOUT COMPOSITION
 ---------------------
@@ -491,6 +493,18 @@ identical output (`help midway-plus`). Normative error codes referenced as
     @i32 <expr>[, ...]   4-byte little-endian signed (-2^31..2^31-1; [E609]).
     @text "<str>"        Raw CP437 string bytes (no automatic NUL); accepts a
                          string literal or a @tmpl parameter bound to one.
+    @incbin "<path>"     Emit the raw bytes of an external binary file at the
+                         current pc (0-byte files are a valid no-op). Accepts
+                         a string literal or a @tmpl parameter bound to one.
+                         Path resolution matches @import: absolute paths
+                         resolve on the filesystem; relative paths resolve
+                         relative to the containing source file's physical
+                         directory first (unaffected by @line), then fall
+                         back to implementation/system search directories
+                         (missing or unreadable file is [E612]). Unresolved
+                         (@at ?, unplaced) scopes are omitted from layout and
+                         do not open the file; resolved virtual scopes
+                         advance pc by the file length without emitting bytes.
     @fill <count>, <byte>
                          Emit <count> copies of <byte> (or advance pc by
                          <count> in virtual scopes). <count> must be a

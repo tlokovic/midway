@@ -65,6 +65,7 @@ E608 Branch or jump target out of range or unaligned
 E609 Immediate or data value out of range for target width
 E610 @crc32 target scope is not emitted in the same @output file
 E611 Self-referential or nested @crc32 is not allowed
+E612 Included binary file (@incbin) not found or unreadable
 
 # --- E7xx: Types, @struct, @type, @static & Typed @const (Midway Plus) ---
 E701 Unknown type name

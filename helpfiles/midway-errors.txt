@@ -74,6 +74,7 @@ MIDWAY CORE: E6xx EXPRESSIONS, RV32 INSTRUCTIONS, DATA & @crc32
   E609  Immediate or data value out of range for target width
   E610  @crc32 target scope is not emitted in the same @output file
   E611  Self-referential or nested @crc32 is not allowed
+  E612  Included binary file (@incbin) not found or unreadable
 
 MIDWAY PLUS: E7xx TYPES, @struct, @type, @static & TYPED @const
 ---------------------------------------------------------------

@@ -18,6 +18,7 @@ _CORE_DIRECTIVES = frozenset(
         "@u32",
         "@i32",
         "@text",
+        "@incbin",
         "@fill",
         "@const",
         "@place",
