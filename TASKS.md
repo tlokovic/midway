@@ -13,8 +13,9 @@ related subsystems or when they provide useful ramp-up context for upcoming
 tasks. Prune them once they stop adding orientation value.
 
 *(For the repository overview and spec links, see `README.md`; for the
-authoritative v0.4 design draft prior to porting into `helpfiles/`, see
-`../Oasis32/docs/future/MidwaySpec.md` and `../Oasis32/docs/future/Midway.md`.)*
+authoritative specification, see `helpfiles/`; for non-normative architecture
+and design rationale, see `docs/Architecture.md` and
+`docs/DesignRationale.md`.)*
 
 ### Conventions
 - **80-column pure 7-bit ASCII text docs:** All `.txt` files under
@@ -49,10 +50,17 @@ against a portable `.mwtest` compliance suite (with `gas`-baked ISA vectors)
 and validated on a small vertical slice of real Oasis32 targets.
 
 ### Tasks
-- [ ] **Port spec into 80-column ASCII `helpfiles/`:** Flesh out
-  `helpfiles/midway-core.txt` (and `helpfiles/midway-plus.txt`) from
+- [x] **Port spec into 80-column ASCII `helpfiles/`:** Flesh out
+  `helpfiles/midway-core.txt`, `helpfiles/midway-plus.txt`, and the full
+  `E101–E812` normative code list in `helpfiles/midway-errors.txt` from
   `Oasis32/docs/future/MidwaySpec.md` v0.4 so `midway/helpfiles/` is the
   single authoritative specification.
+  - Pin v1 forward/non-layout-time `li` sizing to a deterministic fixed
+    2-instruction width (`lui` + `addi`; no implicit shrinking).
+  - Create `midway/docs/` for non-normative implementation notes and planning
+    supplements, starting with the Reference Compilation Strategy appendix
+    (`midway/docs/Architecture.md`), toward fully migrating
+    `Oasis32/docs/future/Midway*.md` into `midway/`.
 - [ ] **Data-driven `.mwtest` harness & `gas` ISA oracle (`python/mw_test.py`, `python/gen_isa_vectors.py`, `tests/`):**
   - Implement `python/mw_test.py` supporting multi-file virtual inputs,
     `EXPECT_HEX` blocks with `//` comments (with rich offset + word/XOR diff

@@ -1,21 +1,368 @@
 MIDWAY PLUS: TYPES & EMBEDDED FUNCTIONS SPECIFICATION
 =====================================================
 
-[Draft placeholder -- to be ported from Oasis32/docs/future/MidwaySpec.md
-Part II (v0.4) into 80-column pure 7-bit ASCII.]
+Midway Plus is a purely additive superset of Midway Core (`help midway-core`).
+Every Midway Core rule remains unchanged; Midway Plus adds static types
+(@type, @struct), typed static storage (@static), typed @const, and embedded
+structured functions (@fn, @asm_fn) obeying the standard RISC-V ILP32 calling
+convention (a0-a7 args, a0 return, ra return address, 16-byte-aligned sp,
+callee-saved s0-s11/sp/gp/tp, caller-saved t0-t6/a0-a7/ra, no heap runtime,
+no stack unwinding).
 
-Midway Plus is a purely additive superset of Midway Core. Every valid
-Midway Plus program must type-check and lower to Midway Core without
-running any layout passes (Normative Lowerability Invariant).
+Normative Lowerability Invariant:
+  Every valid Midway Plus program must be type-checkable and lowerable into
+  a valid Midway Core program without performing any address assignment,
+  instruction sizing, or layout passes. Any Midway Plus construct that would
+  require layout-time addresses to type-check or lower is invalid by design.
 
-PLANNED SECTIONS
-----------------
-  1. Additive Lexical & Scope Extensions (@sizeof/@alignof tier)
-  2. Primitive & Compound Types (@type, pointers, fixed-size arrays)
-  3. Structs (@struct) & Pointer-Only ABI
-  4. Typed Static Storage (@static) & Assembly/@fn Symbol Contract
-  5. Embedded Functions (@fn, @asm_fn, statements, expressions, RV32 math)
+Normative error codes [E###] are cataloged in `help midway-errors`.
+
+1. ADDITIVE LEXICAL & SCOPE EXTENSIONS
+--------------------------------------
+  1.1 Additional Directives, Keywords & Terminators
+    - Additional outer '@' directives & builtins:
+        @fn  @asm_fn  @struct  @type  @static  @sizeof  @alignof
+    - Inner @fn lexical rules (zero '@' sigils inside @fn):
+        * Statements inside @fn are ';'-terminated; newlines and comments
+          (//, /* ... */) are treated as ordinary whitespace.
+        * Bare keywords & builtins inside @fn:
+            let       const     static    if        else      while
+            for       loop      match     break     continue  return
+            null      true      false     fn        void      bool
+            u8        i8        u16       i16       u32       i32
+            sizeof    alignof   zext      sext      trunc     bitcast
+            ptr_to_u32          u32_to_ptr
+        * Reserved-word separation: outer reserved words (RISC-V mnemonics,
+          registers, CSRs) are reserved only in the outer assembly layer;
+          inner @fn bare keywords are reserved only inside @fn (so 'loop:'
+          remains a valid assembly label, and 'let a0: u32 = 0;' is valid
+          inside @fn).
+    - '.' operator (runtime struct field access) is strictly separated from
+      '::' (compile-time scope paths), e.g. bios::vram::ctrl.flags, p.next.
+
+  1.2 Additional Scope, @use, @displace & @const Rules
+    - Placement rules:
+        * @struct and @type are valid in any outer scope (namespace,
+          anchored, or pending), including inside @if and @tmpl (enabling
+          conditional types and templated structs). Direct value cycles in
+          @struct are fatal errors [E705].
+        * @static, @fn, and @asm_fn are valid in layout scopes only
+          (anchored or pending) [E202].
+        * 'start', 'end', and 'size' remain reserved scope member names
+          [E303], but are freely usable as local variables inside @fn or as
+          @struct field names.
+    - @use preserves @fn, @asm_fn, @static, @struct, and @type symbol kinds.
+    - @static, @fn, and @asm_fn are location-bearing symbols and shift across
+      @displace edges identically to raw labels.
+    - @if and @inst are valid in any outer scope (never inside @fn).
+    - Extended @const:
+        @const NAME: Type = <const_expr>
+      Supports any primitive type (u8..i32, bool, *T, or function pointer).
+      In outer assembly (li, @u32, etc.), typed @consts evaluate to their
+      underlying integer value (false = 0, true = 1). '&NAME' and assignment
+      to NAME are errors [E807].
+    - Type-level constants (@sizeof / @alignof):
+      @sizeof(...) and @alignof(...) form a type-level constant tier between
+      Core pure constants and layout-time expressions. Type-level constants
+      (pure constants plus @sizeof/@alignof) are evaluated after @if/@inst
+      elaboration and before layout: they are valid in [T; N] array bounds,
+      @struct field arrays, match patterns, @const, layout-time expressions
+      (@at, @align, @fill), data directives, @static initializers, and inside
+      @fn. They are NOT pure constants, so any expression depending on
+      @sizeof/@alignof (directly, via @const, or via a @tmpl parameter) is
+      invalid in @if/@elif conditions [E711].
+    - Untyped constants inside @fn:
+      Untyped pure and type-level constants adopt their contextual integer
+      type with compile-time range checking [E609]. Untyped layout-dependent
+      constants (involving @pc, ::start, ::end, or ::size) have concrete type
+      u32 inside @fn (use trunc(...) or bitcast(...) if another type is
+      needed), preserving layout-independent type-checking.
+
+2. TYPE SYSTEM & STATIC DATA
+----------------------------
+  2.1 Primitive & Compound Types
+    Every runtime expression value fits in a single 32-bit register:
+      Integers     u8, i8 (1 B, align 1); u16, i16 (2 B, align 2);
+                   u32, i32 (4 B, align 4). (No f32/f64 or i64/u64 in v1.)
+      Boolean      bool (1 B, align 1; false = 0, true = 1).
+      Void         void (valid only in *void [E712]; void functions omit
+                   '-> Type').
+      Pointers     *T (4 B, align 4), where T is any primitive, void, struct,
+                   or pointer type (unknown type is [E701]). Taking &arr on a
+                   fixed-size array is disallowed [E713]; use arr or &arr[0].
+      Arrays       [T; N] (size N * @sizeof(T), align @alignof(T)), where N
+                   is a type-level constant > 0 [E703]. In expressions, an
+                   array (@static, struct field, or stack let) evaluates to a
+                   non-assignable *T rvalue pointing to element 0.
+
+    @sizeof / @alignof (outer layer) and sizeof / alignof (inside @fn) accept
+    either a Type (sizeof(DirEntry)) or a named variable/field
+    (sizeof(vram::text_buf)), rejecting arbitrary runtime expressions
+    (sizeof(a + b), sizeof("abc")) [E710]. sizeof(arr) returns N * sizeof(T),
+    not 4.
+
+    Type aliases (@type): transparent/structural aliases for any type,
+    including function-signature types (inline fn(...) types are also valid
+    anywhere a type is expected):
+      @type EntryFn  = fn(u32, **u8) -> i32
+      @type Callback = fn(u32)
+      @type NameBuf  = [u8; 32]
+    Function pointers are 4 B (align 4) and invoked via fp(args...) (jalr).
+
+  2.2 Structs (@struct)
+    @struct DirEntry {
+        name: [u8; 32],
+        size: u32 = 0,
+        flags: u8 = 0,
+    }
+
+    - Fields may be primitives, pointers (including self-referential *Node),
+      function pointers, nested @structs, or fixed-size arrays ([T; N] with
+      type-level constant lengths). Empty @struct {} [E704], duplicate or
+      unknown field names [E706], and direct value cycles [E705] are errors.
+    - Layout: natural C alignment (1/2/4 B per field; total struct size
+      rounded up to maximum field alignment). Emitted padding bytes in
+      @static structs are guaranteed 0x00.
+    - Pointer-only ABI: structs may NOT be passed or returned by value, nor
+      assigned wholesale (s1 = s2) [E707]; pass and return *Struct.
+    - Initializers: fields may declare compile-time defaults in @struct.
+        * '@static s: Cfg' (omitted initializer): applies @struct defaults
+          (and zeros for remaining fields) in emitted scopes; reserves space
+          without emitting bytes in virtual scopes (vram, bss).
+        * Stack 'let s: Cfg;' (omitted initializer): reserves stack space
+          uninitialized with zero runtime cost.
+        * Stack 'let s = Cfg {};' or 'let s = Cfg { flags: 3, .. };':
+          emits initialization stores using specified fields + @struct
+          defaults (and zero for remaining fields). Omitting '..' requires
+          all fields to be specified [E708]; 'Cfg {}' is shorthand for
+          'Cfg { .. }'. Struct literals are valid only in let and @static
+          initializers [E708].
+
+  2.3 Typed Static Storage (@static)
+    @static count: u32 = 0
+    @static lut: [u8; 4] = [1, 2, 3, 4]
+    @static msg: [u8; _] = "Hello\n\0"
+    @static buf: [u8; 512]
+    @static ctrl: VideoCtrl
+
+    - Emits typed storage at pc (automatically aligning pc to the type's
+      natural alignment first) and binds a typed symbol.
+    - Initializers support scalar constants, final addresses
+      (@static p: *u8 = msg, @static fp: EntryFn = main::entry,
+      @static q: *u32 = &count), array literals ([1, 2, 3]), string literals
+      for [u8; N] / [u8; _] (raw bytes with no automatic NUL; exact length
+      match required when N is explicit), and struct literals
+      (Cfg { flags: 3, .. }). Bare string literals are not allowed as outer
+      *u8 initializers (declare @static msg: [u8; _] = "hi\0" and reference
+      msg). Invalid @static initializers are [E709].
+    - Omitted initializers emit @struct defaults / zero bytes in output
+      scopes. In virtual scopes (omitted from @output), initializers are
+      syntactically permitted and no bytes are written to disk.
+    - [T; _] infers array length N from an array or string literal.
+
+  2.4 Symbol-Kind Contract Across Assembly and @fn
+    Declaration            In Raw Assembly          Inside @fn
+    -----------            ---------------          ----------
+    foo { ... }            Namespace/region         Namespace (not a value)
+                           (foo::start, foo::size)
+    @const x / foo::start  Immediate (li t0, x)     Read-only rvalue (no &x)
+    lbl:                   Address (la t0, lbl)     Read-only *void (cast)
+    @static v: T           Address (la t0, v)       Mutable T lvalue (&v=*T)
+    @static a: [T; N]      Address (la t0, a)       Non-assignable *T rvalue
+                                                    (sizeof(a) = N*sizeof(T))
+    @static s: Struct      Address (la t0, s)       Struct lvalue (s.f, &s)
+    @fn f / @asm_fn g      Entry (call f, la t0, f) Callable; fn ptr value
+
+3. EMBEDDED FUNCTIONS (@fn & @asm_fn)
+-------------------------------------
+  3.1 @fn and @asm_fn
+    @fn add(a: u32, b: u32) -> u32 {
+        return a + b;
+    }
+
+    @asm_fn bios_disk_read(lba: u32, buf: *u8) -> i32 {
+        li a7, 0x42
+        ecall
+        ret
+    }
+
+    - Alignment: automatically aligns pc to a 4-byte boundary before emitting
+      @fn or @asm_fn.
+    - ABI & parameter rules:
+        * Maximum 8 parameters in v1 [E801] (passed in a0-a7; pass a *Struct
+          if more are needed).
+        * Sub-word values (u8/u16/bool zero-extended, i8/i16 sign-extended to
+          32 bits) follow RV32 ILP32 conventions across a0-a7 and a0.
+        * Call target/argument errors are [E812] / [E802].
+    - @fn opacity: exposes only its callable entry point. Internal labels,
+      locals, consts, and statics are strictly private.
+    - @fn restrictions: no goto, no inline asm(), no jumping across function
+      boundaries. Assumes a valid, 16-byte-aligned sp on entry.
+    - @asm_fn: attaches a Midway Plus type signature to a raw RV32 assembly
+      body and emits the label + body verbatim with no compiler prologue or
+      epilogue. Labels inside @asm_fn are private to that function. An
+      enclosing @norvc { ... } applies to @asm_fn (and @fn) bodies, and
+      @norvc { ... } may also be used inside an @asm_fn body.
+
+  3.2 Declarations Inside @fn
+    - let (stack local, mutable by default):
+        let x: u32 = 0;      // explicit type required if RHS untyped/omitted
+                             // [E811]
+        let p = &buf[0];     // inferred when RHS has a concrete type
+        let tmp: [u8; 64];   // stack-allocated array or struct
+    - const (local compile-time constant):
+        const N = 16;  or  const N: u32 = 16;
+    - static (private persistent static storage):
+        static state: u32 = 0;
+      Queued and emitted into the function's tail pool in deterministic
+      source order immediately after ret (aligned), with zero jump-over cost.
+    - Inner { ... } blocks create lexical scopes. Duplicate declarations in
+      the same block are errors [E302]; inner blocks may shadow outer locals,
+      parameters, or outer-scope symbols.
+
+  3.3 Statements & Control Flow
+    Statements inside @fn are ';'-terminated except block-ending control flow:
+      - Expression statements: '<expr>;' (discarding non-void return values
+        is permitted).
+      - Assignment & compound assignment:
+          =  +=  -=  *=  /=  %=  &=  |=  ^=  <<=  >>=
+        (No '++' or '--'.) Evaluation is left-to-right, and compound
+        assignments evaluate the LHS address once (non-lvalue LHS is [E807]).
+      - Conditionals:
+          if cond { ... } else if cond2 { ... } else { ... }
+        cond must have type bool [E805]; braces required.
+      - Loops:
+          while cond { ... }            // cond must be bool [E805]
+          loop { ... }
+          for <init>; <cond>; <step> { ... }
+            C-style: <init> is let, assignment, or empty (scoped to loop);
+            omitted <cond> means true, otherwise bool [E805]; <step> is
+            assignment/call or empty; continue executes <step> before
+            re-testing <cond>; braces required.
+          break; and continue; affect innermost enclosing loop [E804].
+      - Integer/bool match (non-fallthrough):
+          match svc_id {
+              0x0100 => { return 0; }
+              0x0101 | 0x0102 => { return dos_version(); }
+              _ => { return -1; }
+          }
+        Scrutinee may be any integer type (u8..i32) or bool; patterns are
+        compile-time literals or type-level @consts (including negative
+        literals for signed types), with 'a | b' multi-patterns and
+        duplicate-pattern errors [E806]. '_' default arm is optional
+        (required if match is relied on for definite return). 'break;' inside
+        match targets the enclosing loop.
+      - return; (void @fn) or return expr; (value-returning @fn). No implicit
+        tail-expression return. Falling off the end of a non-void @fn without
+        a definite return (structural check over if/else, exhaustive match,
+        and loop without break), or returning a mismatched value, is [E803].
+
+  3.4 Expressions, Conversions & Runtime Semantics
+    - Evaluation order: left-to-right for binary operators, function call
+      arguments, and assignments.
+    - No implicit integer conversions: binary operators require identical
+      operand types [E702] (untyped integer literals and untyped pure/type-
+      level @consts adopt the sibling operand's type with range checking
+      [E609]; untyped layout-dependent constants have type u32). Unary '-'
+      on unsigned integer types is a compile-time error [E809].
+    - Pointer operations:
+        * Dereference *p, address-of &lvalue [E807], auto-deref p.field
+          (single-level *Struct).
+        * p[i], p + off, p - off, p += off, p -= off accept u32, i32, or
+          untyped integer literals and scale by sizeof(T). (*void cannot be
+          indexed or offset [E808].)
+        * p1 - p2 (same *T) yields i32 element difference (*void - *void or
+          mismatched *T is [E808]).
+        * <, <=, >, >= are allowed on identical *T (unsigned address order);
+          == and != are allowed on identical *T, identical function-pointer
+          types, or *T with null (comparing *T with *void requires bitcast;
+          mismatched pointers are [E808]).
+        * null adopts any *T or function-pointer type.
+    - Conversion builtins (bare inside @fn; invalid args/widths are [E810]):
+        zext(T, x)       Zero-extend unsigned int to strictly wider unsigned
+                         int (also permits bool -> any unsigned int).
+        sext(T, x)       Sign-extend signed int to strictly wider signed int.
+        trunc(T, x)      Truncate int to strictly narrower int of same
+                         signedness. (Same-width zext/sext/trunc is [E810].)
+        bitcast(T, x)    Same-width reinterpret between any two types of
+                         identical byte size (u32 <-> i32, *T <-> *U,
+                         fn_ptr <-> *void, etc.; not bool).
+        ptr_to_u32(p)    Pointer or function pointer to u32.
+        u32_to_ptr(T, a) u32 to *U or function-pointer type T.
+    - Operator precedence (highest to lowest):
+        1.  Primary, (), [], ., ::, calls
+        2.  Unary: +, -, ! (bool), ~ (int), * (deref), & (addr-of)
+        3.  *, /, %
+        4.  +, -
+        5.  <<, >>
+        6.  &
+        7.  ^
+        8.  |
+        9.  ==, !=, <, <=, >, >= (yield bool)
+        10. && (short-circuiting on bool)
+        11. || (short-circuiting on bool)
+    - RV32IMAC hardware arithmetic semantics:
+        * Integer +, -, * wrap in two's complement at the operand's declared
+          width (u8/i8/u16/i16 results are masked/sign-extended back to 8 or
+          16 bits after narrow ALU ops; u32/i32 pay zero extra masking cost).
+        * / and % use RV32M div/divu/rem/remu hardware semantics (no trap on
+          divide-by-zero).
+        * << and >> accept any unsigned integer (u8, u16, u32, or untyped
+          non-negative literal) on the RHS regardless of LHS width, masking
+          the shift count to low 5 bits (shamt & 31); >> is arithmetic (sra)
+          on signed types and logical (srl) on unsigned types; narrow <<
+          masks/sign-extends back to 8 or 16 bits.
+    - String literals inside @fn emit NUL-terminated CP437 bytes into the
+      function's tail pool (in deterministic source order; no string
+      deduplication in v1) and evaluate to *u8.
+
+  3.5 Illustrative Example
+    @tmpl oaex_v1_file(app, entry) {
+        @text "OAEX"
+        @u32 1
+        @u32 app::start
+        @u32 entry
+        @u32 app::size
+        @crc32 body
+        @fill 8, 0
+        body @displace app
+    }
+
+    bios {
+        vram @at 0x2007_2000..0x2008_0000 {
+            @static framebuf: [u8; 38400]
+            @static text_buf: [u8; 4800]
+        }
+        code @at ? {
+            @asm_fn text_puts(s: *u8) -> i32 {
+                li a7, 0x82
+                ecall
+                ret
+            }
+        }
+        @use code::*
+    }
+
+    main @at ? {
+        @fn entry(argc: u32, argv: **u8) -> i32 {
+            bios::text_puts("Hello from Midway Plus!\n");
+            bios::vram::text_buf[0] = '!';
+            return 0;
+        }
+    }
+
+    app @at 0x2001_0000 {
+        @place main
+        @place bios::code
+    }
+
+    exe_file @at 0 {
+        @inst oaex_v1_file(app, main::entry)
+    }
+
+    @output "hello.oasis32-exe" exe_file
 
 SEE ALSO
 --------
-  `help midway`, `help midway-core`, `help midway-errors`
+  `help midway`, `help midway-core`, `help midway-errors`,
+  `help midway-oasis32`

@@ -23,9 +23,9 @@ Portable language documentation lives in plain-text, pure 7-bit ASCII,
 80-column helpfiles formatted for direct use on Oasis32 (`help <topic>`):
 
 - [`helpfiles/midway.txt`](helpfiles/midway.txt) — Overview, conformance levels, and topic index
-- [`helpfiles/midway-core.txt`](helpfiles/midway-core.txt) — Midway Core assembler & layout specification *(drafting from `Oasis32/docs/future/MidwaySpec.md`)*
-- [`helpfiles/midway-plus.txt`](helpfiles/midway-plus.txt) — Midway Plus types & embedded functions specification *(drafting from `Oasis32/docs/future/MidwaySpec.md`)*
-- [`helpfiles/midway-errors.txt`](helpfiles/midway-errors.txt) — Normative error code ranges (`E1xx–E8xx`) and diagnostic rules
+- [`helpfiles/midway-core.txt`](helpfiles/midway-core.txt) — Midway Core assembler & layout specification
+- [`helpfiles/midway-plus.txt`](helpfiles/midway-plus.txt) — Midway Plus types & embedded functions specification
+- [`helpfiles/midway-errors.txt`](helpfiles/midway-errors.txt) — Normative error codes (`E101–E812`) and diagnostic rules
 
 Oasis32-specific documentation lives in [`oasis32/helpfiles/`](oasis32/helpfiles/):
 
@@ -34,6 +34,7 @@ Oasis32-specific documentation lives in [`oasis32/helpfiles/`](oasis32/helpfiles
 ## Repository Layout
 
 - `helpfiles/` — Portable Midway language specification (7-bit ASCII, `<= 80` cols)
+- `docs/` — Non-normative implementation architecture notes and planning supplements (`docs/Architecture.md`, `docs/DesignRationale.md`)
 - `errors.txt` — Shared non-normative error message catalog (`E1xx–E8xx`), installed at `/lib/midway/errors.txt` on Oasis32
 - `tests/` — Shared data-driven `.mwtest` conformance test suites (`tests/README.txt` defines the format)
 - `python/` — Reference Python implementation (Midway Core + Midway Plus), `gas`-backed ISA vector generator, and `.mwtest` test driver

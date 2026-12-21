@@ -1,20 +1,546 @@
 MIDWAY CORE: ASSEMBLER & LAYOUT SPECIFICATION
 =============================================
 
-[Draft placeholder -- to be ported from Oasis32/docs/future/MidwaySpec.md
-Part I (v0.4) into 80-column pure 7-bit ASCII.]
+Midway Core is a whole-program RV32IMAC_Zifencei assembler with scoped-block
+memory layout (@at, @place, @displace), templates (@tmpl/@inst), stratified
+conditionals (@if/@elif/@else), hermetic cyclic modules (@import, @use),
+compile-time expressions (@const), @crc32, and format-agnostic @output.
 
-PLANNED SECTIONS
-----------------
-  1. Target ISA & Whole-Program Model
-  2. Lexical Structure (CP437, @ sigil, literals, @line)
-  3. Scopes (namespace, anchored, pending; resolved vs. unresolved; @use)
-  4. Multi-File Composition (hermetic, deduplicated, cyclic @import)
-  5. Layout Composition (@at, @place, @displace, @tmpl/@inst, @if, @norvc,
-     @output)
-  6. Compile-Time Constants & Expressions (64-bit @const, tiers, operators)
-  7. RV32IMAC_Zifencei Instructions, Pseudos, Labels, Data & @crc32
+Every valid Midway Core program is also a valid Midway Plus program with
+identical output (`help midway-plus`). Normative error codes referenced as
+[E###] are cataloged in `help midway-errors`.
+
+1. OVERVIEW & TARGET
+--------------------
+  Target ISA
+    RV32IMAC_Zifencei (32-bit little-endian RISC-V, hardware multiply/divide,
+    compressed 16-bit instructions, fence.i), plus M-mode system/privileged
+    instructions and Hazard3 Xh3irq CSRs.
+
+  Whole-Program Assembly
+    There are no .o object files, no ELF sections, and no external linker.
+    The entry .mw file and its @imported modules describe the complete memory
+    map and output artifacts directly.
+
+2. LEXICAL STRUCTURE
+--------------------
+  2.1 Source Encoding, Whitespace & Terminators
+    - Source files use CP437 8-bit encoding.
+    - Whitespace: space (0x20), tab (0x09). Line endings: \n or \r\n.
+    - Statements are newline-terminated; ';' is optional (allows multiple
+      statements on one line). A /* ... */ block comment spanning a newline
+      acts as a statement terminator; single-line /* ... */ acts as space.
+
+  2.2 Comments
+    - Line comments: // to end of line.
+    - Block comments: /* ... */ (non-nesting; unterminated is [E103]).
+
+  2.3 Identifiers, @ Sigil & Reserved Words
+    - Identifiers: [A-Za-z_][A-Za-z0-9_]*. Case-sensitive.
+    - All Midway Core directives and builtins begin with '@':
+        @at       @align    @norvc    @u8       @i8       @u16      @i16
+        @u32      @i32      @text     @fill     @const    @place    @displace
+        @tmpl     @inst     @if       @elif     @else     @use      @crc32
+        @output   @import   @line     @pc
+    - Reserved words: lowercase RISC-V mnemonics, register names
+      (zero..t6, x0..x31, fp), and CSR names are reserved.
+
+  2.4 Literals
+    - Integer literals: untyped until constrained by context (range-checked
+      when narrowed; unary '-' negates any literal, e.g. -0xFF).
+        Decimal:  0, 42, 1_000 (leading zeros are decimal: 010 == 10;
+                  no octal)
+        Hex:      0x2001_0000, 0XFF
+        Binary:   0b1010_0101, 0B11
+      Optional '_' separators are allowed only between digits (not leading,
+      trailing, consecutive '__', or adjacent to 0x/0b; invalid is [E105]).
+    - Escape sequences: \0, \b, \t, \n, \r, \\, \xHH (exact 2 hex digits),
+      plus \" in strings and \' in character literals. All other backslash
+      escapes are compile-time errors [E104].
+    - Character literals: single CP437 byte in single quotes ('A', '\n',
+      '\0', '\'', '\x1B'), evaluating to an untyped integer in 0..255.
+      Unterminated or multi-byte is [E102].
+    - String literals: double-quoted CP437 byte sequence ("hello\n";
+      unterminated is [E101]). Valid in @text "..." (raw bytes with NO
+      automatic NUL terminator), @import/@output/@line paths, and @tmpl args.
+
+3. SCOPES, NAMESPACES & NAME RESOLUTION
+---------------------------------------
+  3.1 Scope Layout Types (namespace, anchored, pending)
+    Every { ... } block is a lexical namespace with one of three static
+    layout types. Every .mw file/module root is always a namespace.
+
+      namespace   No layout, no pc, emits no bytes directly. Pure container
+                  for declarations (@const, @tmpl, @use, top-level @import,
+                  and child scopes).
+      anchored    Concrete layout specified up front (or inherited from an
+                  anchored parent).
+      pending     Location-pending (or inherited from a pending parent);
+                  awaits placement via @place.
+
+    Scope header and transition rules:
+      [name] { ... }
+        Introduces a new lexical scope inheriting its parent's layout type.
+        Inside anchored or pending, lays out contiguously at parent's pc.
+        Anonymous { ... } scopes hide their inner symbols from outside.
+
+      name @at ? { ... }
+        Valid ONLY in a namespace scope; introduces a pending root scope.
+        Must be named (it is the handle passed to @place) [E401].
+
+      [name] @at <range> { ... }
+        Valid in a namespace or anchored scope (never in pending [E402]);
+        introduces an anchored scope. In a namespace, must specify a <start>
+        [E403] and opens an independent address space (independent anchored
+        scopes may appear in any order or overlap freely). In an anchored
+        scope, pads/bounds within the parent's address space.
+
+    Scopes are not integers: a scope name cannot be used directly where an
+    integer or address is expected [E304]. Use name::start, name::end, or
+    name::size (valid on resolved layout scopes; invalid on namespace [E306]
+    or unresolved scopes [E305]).
+
+  3.2 Layout Resolution (resolved vs. unresolved)
+    Distinct from static layout type, every layout scope has a layout state:
+      resolved    Every anchored scope is resolved. A pending scope (and its
+                  nested { ... } pending children) becomes resolved iff its
+                  enclosing @at ? root is @placed (directly or transitively
+                  through another @at ? scope) into a resolved scope
+                  (including unemitted virtual scopes such as vram or bss).
+      unresolved  An unplaced @at ? scope and its nested pending children.
+                  Declaring an @at ? scope does not require placing it;
+                  unresolved scopes are omitted from layout and output.
+
+    Any reference to a symbol (or ::start/::end/::size) inside an unresolved
+    scope from any resolved scope is a compile-time error [E305]. (@use
+    declarations are compile-time aliases, not references, so @use code::*
+    in an imported module does not error when code is unplaced.)
+
+  3.3 @at, @align & Layout Invariants
+    Built-in read-only properties on every resolved layout scope:
+      <scope>::start   Starting address (defaults to enclosing pc).
+      <scope>::end     Exclusive address after content (defaults to final pc).
+      <scope>::size    Byte length (end - start).
+
+    Reserved scope member names: 'start', 'end', and 'size' may not name any
+    scope-level declaration (nested scope, label, @const, @tmpl, @import,
+    @use alias, or named @place/@displace) [E303].
+
+    @at <range> (half-open [start, end); expressions resolve in surrounding
+    scope; valid in namespace or anchored scopes only [E402]):
+      [name] @at <start> { ... }  (or [name] @at <start>.. { ... })
+        Sets start with no fixed end. In a namespace, opens a new independent
+        anchored address space (must be named). In an anchored scope,
+        requires <start> >= pc [E406] and zero-pads forward to <start>.
+
+      [name] @at <start>..<end> { ... }
+        Sets both start and exclusive end; zero-pads trailing space up to
+        <end> and enforces pc <= end [E404]. When <end> is given upfront,
+        <scope>::end and <scope>::size are known at layout time before the
+        body finishes.
+
+      [name] @at ..<end> { ... }
+        Valid in an anchored scope only [E403]; starts at enclosing pc and
+        zero-pads / overflow-checks up to <end> [E404] (for example,
+        hdr @at ..(@pc + 32) { ... }).
+
+    @align <n>
+      <n> must be a layout-time power of two [E407] (Section 6.2). Advances
+      pc (zero-padding if emitted) to the next multiple of <n>.
+
+    Enforced layout invariants (fatal errors on violation):
+      1. end >= start for every resolved layout scope [E404].
+      2. Containment: every nested layout scope satisfies
+         inner::start >= outer::start and inner::end <= outer::end [E405].
+      3. Non-overlap: sibling layout scopes inside the same parent layout
+         scope may not overlap [E406]. (Independent anchored scopes inside a
+         namespace may overlap freely.)
+
+  3.4 Qualified Paths, Lexical Lookup & @use
+    Path separator ('::') traverses all compile-time scope paths and
+    properties (foo::bar, foo::start, foo::size, file::d_dos::d_tramp::start).
+
+    Name resolution & module root '::':
+      - Duplicate declarations (any mix of scope, label, @const, @tmpl,
+        @import, @use alias, or named @place/@displace with the same name in
+        the same scope) are a compile-time error [E302].
+      - For unqualified 'sym' and qualified 'a::b', lookup of the leading
+        segment walks outward up the active scope stack from innermost to
+        outermost; the first match wins (no backtracking if 'a' exists but
+        lacks 'b'; unresolved paths are [E301]). Prefix '::a::b' forces
+        lookup from the current file's module root to bypass local shadowing.
+      - All declarations within a scope are visible throughout that scope
+        regardless of declaration order, so inner declarations consistently
+        shadow outer ones, including for forward references.
+      - Layout-affecting directives (@at, @align, @fill count) require
+        layout-time expressions [E601] (Section 6.2).
+
+    Symbol aliasing & re-exporting (@use):
+      @use <scope_path>::<sym>         // bind <sym> in current scope
+      alias @use <scope_path>::<sym>   // bind <sym> under <alias>
+      @use <scope_path>::*             // bind all direct members
+
+      - Preserves the exact symbol kind (label, @const, @tmpl, or scope) with
+        zero layout cost (missing/invalid target is [E307]).
+      - @use <scope_path>::* excludes reserved scope properties (start, end,
+        size) and private @import bindings of <scope_path>. Duplicate or
+        conflicting names introduced by @use in the same scope are [E308].
+      - @use is a compile-time alias, not a reference; it does not force an
+        unused @at ? target to be placed.
+
+    Placement rules (violations are [E202] or [E501]):
+      File top-level only
+        @import (static; forbidden inside @if/@tmpl),
+        @output (permitted inside top-level @if).
+      Static declarations (any static outer scope; forbidden anywhere inside
+      @if or @tmpl, including scopes nested within them [E501])
+        @const, @tmpl, @use.
+      Any scope (namespace, anchored, or pending)
+        [name] { ... }, @inst (when expanded items are legal at that site),
+        @if/@elif/@else, @line.
+      namespace only
+        name @at ? { ... }.
+      namespace or anchored only
+        [name] @at <range> { ... }.
+      Layout scopes only (anchored or pending)
+        instructions, labels, @align, @norvc, @u8..@i32, @text, @fill,
+        @crc32, @place, @displace.
+
+4. MULTI-FILE COMPOSITION (@import & @line)
+-------------------------------------------
+  @import
+    name @import "<path>"
+
+    - Top-level only. Loads the referenced .mw file as a namespace and binds
+      it to 'name' in the importing file's top-level namespace. Import
+      bindings are local to the importing file (not transitively exposed
+      unless re-exported with @use).
+    - Singleton per file & cyclic imports: files are deduplicated by
+      normalized path (collapsing ./.., '/' separators, case-sensitive), so
+      multiple files importing the same path share one singleton module
+      regardless of local alias. Cyclic @import graphs (A -> B -> A) are
+      permitted, while semantic cycles (@const [E310], @place/@displace/@at
+      [E414]) remain fatal errors.
+    - Path resolution: absolute paths resolve on the filesystem; relative
+      paths resolve relative to the importing file's directory first, and may
+      fall back to implementation/system search directories (missing or
+      unreadable file is [E309]).
+
+  @line (diagnostic source/line tagging)
+    @line <line_number> "<filename>"
+    @line <line_number>
+
+    Valid anywhere in the outer layer (top-level or inside any scope). Sets
+    the logical line number (a positive integer literal) and optional
+    filename reported in diagnostics for the following line. Emits zero
+    bytes, introduces no symbols, and affects diagnostics only (does not
+    alter the physical directory used to resolve relative @import/@output).
+
+5. LAYOUT COMPOSITION
+---------------------
+  5.1 @place (Positioning @at ? Pending Roots)
+    @place <pending_root_path>        // anonymous placement
+    alias @place <pending_root_path>  // named placement (alias in scope)
+
+    - Target must be a pending root scope (declared with @at ?, not a nested
+      { ... } child inside one [E409]). Incorporates it at the enclosing
+      layout scope's current pc (resolving it if the enclosing scope is
+      resolved, or composing it into a larger pending scope otherwise).
+    - At-most-once: each @at ? scope may be @placed at most once [E410].
+    - Equivalent paths: referring through the original lexical path
+      (strings::code::len) or through an optional placed alias (app::s::len)
+      resolves to the exact same addresses. If the enclosing scope is later
+      @displaced (body @displace app), traversing through the displaced name
+      (body::s::len) yields the displaced (effective) address.
+
+  5.2 @displace (Path-Based Coordinate Systems)
+    @displace <resolved_scope_path>        // anonymous (emits bytes only)
+    alias @displace <resolved_scope_path>  // named (effective addresses)
+
+    - Target must be a resolved layout scope (anchored or placed @at ?
+      [E411]). Emits the target scope's bytes physically at the enclosing
+      layout scope's current pc with no padding, while assembling its code
+      and internal references against its resolved logical address.
+    - Repeatable: the same resolved scope may be @displaced any number of
+      times. Cyclic @place/@displace/@at is a fatal error [E414].
+    - Uniform path-offset rule (arbitrary nesting depth): every path
+      root::c1::c2::...::sym resolves by starting at root::start and adding
+      the relative byte offsets of each step along the path:
+        * Original path (s::sym, s::start): logical ("as-if") addresses.
+        * @displaced alias (d::sym, d::start): effective (staged) addresses
+          in the enclosing coordinate system.
+      Example (file @at 0 -> d_dos @displace dos where dos @at 0x2000_0000
+      -> d_tramp @displace tramp where tramp @at 0x2007_E440):
+        tramp::start                 -> 0x2007_E440 (logical address)
+        dos::d_tramp::start          -> RAM address of tramp inside dos
+        file::d_dos::d_tramp::start  -> raw byte offset of tramp in file
+    - What shifts across @displace edges: only location-bearing symbols
+      (::start, ::end, raw labels, nested scopes). Pure values (::size and
+      all @consts) never shift.
+    - Bare references inside a displaced scope to its own labels (and @pc)
+      resolve to their logical addresses. A named displace site
+      'd @displace s' is a valid target of @crc32 d.
+
+  5.3 Templates (@tmpl) & Instantiation (@inst)
+    @tmpl name(p1, p2, ...) {
+        ...
+    }
+
+    Instantiated in any scope via @inst:
+      @inst name(arg1, arg2, ...)          // splices directly into scope
+      hdr { @inst name(arg1, arg2, ...) }  // wrap in a scope explicitly
+
+    - No implicit scope creation: @inst splices the template body directly
+      into the instantiating scope as structured statements. All emitted
+      declarations land directly in the instantiating scope and are subject
+      to duplicate-name checks (wrap internal helpers in an anonymous { ... }
+      block if the template is @insted multiple times in the same scope).
+    - Parameters, repeatability & recursion: parameters are untyped and
+      checked at instantiation (0-arg @tmpl name() { ... } is allowed;
+      non-@tmpl target is [E503], arity mismatch is [E504], invalid argument
+      kind is [E505]). Arguments may be compile-time integer expressions,
+      string literals, or scope references. Pure-constant arguments are
+      evaluated eagerly in the caller's frame. Direct and mutual recursion
+      (including across cyclic @imports) are supported, terminating via @if:
+        * Tail-call reuse: an @inst in tail position (last statement of a
+          @tmpl body, or last statement of a taken @if/@elif/@else branch at
+          the end of a @tmpl) reuses the active expansion frame and does not
+          consume nesting depth.
+        * Limits: implementations enforce a maximum non-tail @inst nesting
+          depth (at least 256) and a maximum total expansion step count to
+          catch non-terminating recursion as a fatal error [E506].
+    - Lexical scoping (hermetic free variables):
+        * Call-site arguments always resolve in the caller's context (@pc in
+          an argument captures the caller's pc at the @inst site; forward
+          symbols resolve in the caller's lexical scope).
+        * Unqualified identifiers inside the @tmpl body resolve in order:
+          (1) template parameters, (2) declarations introduced by this @tmpl
+          expansion itself, and (3) the template's definition-site lexical
+          scope chain (with '::' meaning the template's own module root).
+    - Static-declaration ban: a @tmpl may @inst any @tmpl in scope, but may
+      NOT declare @import, @use, @const, or @tmpl anywhere in its body
+      (including inside nested scopes) [E501].
+
+  5.4 Compile-Time Conditionals (@if, @elif, @else) & Stratification
+    @if <pure_const_expr> {
+        ...
+    } @elif <pure_const_expr> {
+        ...
+    } @else {
+        ...
+    }
+
+    - Strict stratification (order-independent elaboration): static
+      declarations (@import, @use, @const, @tmpl) are forbidden anywhere
+      inside @if or @tmpl (including inside nested scopes) [E501]. Pure
+      @consts and @if/@elif conditions resolve strictly against the static
+      (pre-elaboration) scope tree (plus enclosing @tmpl parameters). For
+      conditional constant values, use 'cond ? a : b' in @const (Section 6.3).
+    - Condition must be a pure constant [E502] (0 = false, non-zero = true).
+    - @elif and @else may follow '}' on the same line or a subsequent line.
+    - No implicit scope creation: declarations in the taken branch belong
+      directly to the enclosing scope. Untaken branches are skipped without
+      evaluating expressions, registering symbols, or expanding @inst calls.
+    - Placement: valid in any outer scope and inside @tmpl (never inside
+      @fn). At file top-level, @if may wrap @output and other non-static
+      items, while @import is forbidden inside @if [E501].
+
+  5.5 Width Control (@norvc)
+    @norvc {
+        ...
+    }
+
+    Forces uncompressed 32-bit encodings for all RISC-V instructions inside
+    the block (required e.g. for mtvec vectored trap tables). Explicit c.*
+    compressed mnemonics inside @norvc { ... } are a compile-time error
+    [E607]. Automatically restores the enclosing RVC setting at '}'.
+    @norvc { ... } does not create an anonymous lexical scope.
+
+  5.6 Output Packaging (@output)
+    @output "<outfile>" <resolved_scope_path>
+
+    - One or more @output directives may appear in a program. Each writes the
+      emitted bytes of <resolved_scope> verbatim to <outfile> (unresolved or
+      non-layout target is [E412]). Relative <outfile> paths resolve relative
+      to the containing source file's directory (with optional CLI output-dir
+      override); duplicate normalized @output paths in one build are [E413].
+    - Resolved scopes not referenced by any @output (directly or via
+      @displace) emit zero bytes and act as zero-cost virtual regions
+      (e.g. vram, dpram, bss).
+    - Binary formats ("OAEX", "OA32", etc.) are expressed in-language using
+      @tmpl/@inst, nested @displace, @crc32, and virtual scopes.
+
+6. COMPILE-TIME CONSTANTS & EXPRESSIONS
+---------------------------------------
+  6.1 @const Declarations
+    @const NAME = <const_expr>
+
+    - Emits no bytes and has no memory address.
+    - Evaluates in signed 64-bit two's-complement integer arithmetic at
+      compile time and range-checks when narrowed to 8/16/32 bits:
+        * '/' and '%' truncate toward zero (matching C and RV32 div/rem;
+          divide-by-zero is [E602]).
+        * '>>' is arithmetic (sign-extending) on negative 64-bit values;
+          shift counts < 0 or >= 64 are compile-time errors [E603].
+        * 64-bit intermediate arithmetic wraps in two's complement.
+
+  6.2 Expression Resolution Tiers
+    Compile-time expressions fall into three causal tiers:
+      1. Pure constants: depend only on literals, operators, and other pure
+         @consts (never on addresses, @pc, or scope layout). Order-
+         independent (forward refs allowed; cycles are [E310]). Valid
+         everywhere and required in @if/@elif conditions.
+      2. Layout-time expressions: pure constants plus previously laid-out
+         addresses, @pc, and scope properties (::start, ::end, ::size), with
+         NO forward references to not-yet-laid-out symbols [E601]. Required
+         in layout-affecting directives (@at, @align, @fill count).
+      3. Final expressions: any compile-time expression, including forward
+         references to labels, @const, and resolved scope properties anywhere
+         in the program. Valid in instruction operands and @u8..@i32 data.
+
+  6.3 Operators & Precedence (Highest to Lowest)
+    1.  Primary: literals, @pc, identifiers / '::' paths, (expr)
+    2.  Unary: '-', '+', '~', '!' (logical NOT: 0 -> 1, non-zero -> 0)
+    3.  Multiplicative: '*', '/', '%'
+    4.  Additive: '+', '-'
+    5.  Shift: '<<', '>>'
+    6.  Bitwise AND: '&'
+    7.  Bitwise XOR: '^'
+    8.  Bitwise OR: '|'
+    9.  Comparison: '==', '!=', '<', '<=', '>', '>=' (signed 64-bit -> 1/0)
+    10. Logical AND: '&&' (short-circuiting -> 1/0)
+    11. Logical OR: '||' (short-circuiting -> 1/0)
+    12. Ternary: 'cond ? a : b' (right-associative, short-circuiting)
+
+7. INSTRUCTIONS, LABELS & DATA DIRECTIVES
+-----------------------------------------
+  7.1 RISC-V Instructions & Pseudoinstructions
+    - Base & standard extensions: full RV32IMAC_Zifencei (RV32I, M, A,
+      explicit c.* compressed mnemonics, fence, fence.i).
+    - System & CSR instructions: ecall, ebreak, mret, wfi, csrrw, csrrs,
+      csrrc, csrrwi, csrrsi, csrrci, plus CSR pseudos csrr, csrw, csrs, csrc,
+      csrwi, csrsi, csrci.
+    - CSR names: standard M-mode CSRs (mstatus, misa, mie, mtvec, mscratch,
+      mepc, mcause, mtval, mip, mcycle, mcycleh, minstret, minstreth,
+      mhartid), Hazard3 Xh3irq CSRs (meie, meip, meinext, meicontext,
+      meiprio), and raw 12-bit numeric CSR IDs (0x000..0xFFF).
+    - Registers & memory operands: standard gas operand order (rd, rs1, rs2),
+      ABI register names (zero, ra, sp, gp, tp, t0-t6, s0-s11, a0-a7, fp) and
+      x0-x31. Memory operands use offset(rs1) where offset is any assembly-
+      time expression, including parenthesized expressions such as
+      lw t0, (BASE + 4)(s0).
+    - Standard pseudoinstructions & canonical expansions (matching GNU gas):
+        1-instruction:
+          mv, nop, not, neg, seqz, snez, sltz, sgtz, j, jr, ret,
+          1-operand jal/jalr, beqz, bnez, blez, bgez, bltz, bgtz,
+          bgt, ble, bgtu, bleu.
+        Multi-instruction:
+          li rd, imm
+            addi rd, zero, imm                 if -2048 <= imm <= 2047
+            lui rd, hi20                       else if lo12 == 0
+            lui rd, hi20; addi rd, rd, lo12    otherwise
+            where hi20 = (imm + 0x800) >> 12 (mod 2^20), lo12 = low 12 signed
+          la rd, sym
+            auipc rd, hi20; addi rd, rd, lo12  (relative to auipc PC)
+          call sym
+            auipc ra, hi20; jalr ra, ra, lo12  (relative to auipc PC)
+          tail sym
+            auipc t1, hi20; jalr zero, t1, lo12 (relative to auipc PC)
+
+    - Determinism & alignment (v1):
+        * No silent auto-compression of 32-bit mnemonics into 16-bit RV32C
+          (use explicit c.* when 16-bit encoding is desired).
+        * Unknown mnemonics/registers/CSRs are [E604]; invalid operand count
+          or form is [E605].
+        * Out-of-range branches/jumps or misaligned jump targets are [E608]
+          (no silent branch relaxation); out-of-range immediates are [E609].
+        * Emitting an instruction at an unaligned (odd) pc is a fatal error
+          [E606] (use explicit @align 2 or @align 4).
+        * When li's immediate is not known at layout time (e.g. a forward
+          reference), v1 ALWAYS emits the fixed 2-instruction width
+          (lui + addi) with no implicit shrinking, ensuring 100% bit-for-bit
+          determinism across implementations.
+
+  7.2 Labels
+    'label:' defines a point address at the current pc inside the active
+    layout scope. Accessible outside the scope as 'scope::label'.
+
+  7.3 Anonymous Data Directives & @crc32
+    @u8  <expr>[, ...]   1-byte unsigned (0..255; out-of-range [E609]).
+    @i8  <expr>[, ...]   1-byte signed (-128..127; [E609]).
+    @u16 <expr>[, ...]   2-byte little-endian unsigned (0..65535; [E609]).
+    @i16 <expr>[, ...]   2-byte little-endian signed (-32768..32767; [E609]).
+    @u32 <expr>[, ...]   4-byte little-endian unsigned (0..0xFFFF_FFFF;
+                         [E609]).
+    @i32 <expr>[, ...]   4-byte little-endian signed (-2^31..2^31-1; [E609]).
+    @text "<str>"        Raw CP437 string bytes (no automatic NUL); accepts a
+                         string literal or a @tmpl parameter bound to one.
+    @fill <count>, <byte>
+                         Emit <count> copies of <byte> (or advance pc by
+                         <count> in virtual scopes). <count> must be a
+                         layout-time expression [E601]; 0 is a no-op;
+                         <count> < 0 is [E408].
+    @crc32 <scope>[, <scope2> ...]
+                         Emits a fixed 4-byte little-endian IEEE 802.3 CRC-32
+                         (reflected polynomial 0xEDB88320, init 0xFFFFFFFF,
+                         final XOR 0xFFFFFFFF) over the emitted bytes of the
+                         listed scope(s) in order. Target scope(s) must be
+                         emitted in the same @output file [E610]. Self-
+                         referential or nested @crc32 is a fatal error [E611].
+
+  7.4 Illustrative Example
+    @tmpl oaex_v1_file(app, entry) {
+        @text "OAEX"
+        @u32 1
+        @u32 app::start
+        @u32 entry
+        @u32 app::size
+        @crc32 body
+        @fill 8, 0
+        body @displace app
+    }
+
+    bios {
+        @const SYS_TEXT_PUTS = 0x82
+        vram @at 0x2007_2000..0x2008_0000 {
+            framebuf: @fill 38400, 0
+            text_buf: @fill 4800, 0
+        }
+        code @at ? {
+            text_puts:
+                li a7, SYS_TEXT_PUTS
+                ecall
+                ret
+        }
+        @use code::*
+    }
+
+    main @at ? {
+        entry:
+            addi sp, sp, -16
+            sw ra, 12(sp)
+            la a0, msg
+            call bios::text_puts
+            li a0, 0
+            lw ra, 12(sp)
+            addi sp, sp, 16
+            ret
+        msg:
+            @text "Hello from Midway Core!\n\0"
+    }
+
+    app @at 0x2001_0000 {
+        @place main
+        @place bios::code
+    }
+
+    exe_file @at 0 {
+        @inst oaex_v1_file(app, main::entry)
+    }
+
+    @output "hello.oasis32-exe" exe_file
 
 SEE ALSO
 --------
-  `help midway`, `help midway-plus`, `help midway-errors`
+  `help midway`, `help midway-plus`, `help midway-errors`,
+  `help midway-oasis32`
