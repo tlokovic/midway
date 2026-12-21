@@ -1,9 +1,11 @@
 # midway
 
 Midway (`.mw`) is a **"medium-level language"** — a whole-program
-`RV32IMAC_Zifencei` assembler and embedded systems language designed for
-bare-metal targets (specifically [Oasis32](https://github.com/tlokovic/Oasis32))
-while remaining clean enough for independent implementations.
+`RV32IMAC_Zifencei` assembler and embedded systems language featuring **lexical
+scoping**, **hermetic modules and templates**, and a high-level statically typed
+function syntax. It is designed for bare-metal targets (specifically
+[Oasis32](https://github.com/tlokovic/Oasis32)) while remaining clean enough
+for independent implementations.
 
 - **Like an assembler**, Midway gives you direct, deterministic control over
   memory layout, alignment, binary packaging, and raw RISC-V instructions. It
@@ -30,15 +32,16 @@ Midway is defined at two purely additive conformance levels:
 
 ## A Taste of Midway
 
-Below is a complete, self-contained bare-metal executable (no linker script, no
-header generator, no external build glue):
+Below is a complete, self-contained bare-metal executable — no linker script,
+no header generator, and no external build glue:
 
 ```text
-// Import another .mw module as a hermetic namespace (cyclic imports allowed)
+// Import another .mw file into its own isolated namespace (no global symbol
+// pollution; cyclic imports are allowed), and pull one constant into scope.
 bios @import "bios.mw"
 @use bios::SYS_TEXT_PUTS
 
-// Static types and natural-C-aligned structs (with compile-time defaults)
+// Function-pointer type alias and a C-aligned struct with default field values.
 @type PutcFn = fn(u8) -> i32
 
 @struct Sprite {
@@ -47,28 +50,31 @@ bios @import "bios.mw"
     flags: u8 = 1,
 }
 
-// Virtual memory map: omitted from @output, so it emits 0 bytes to disk
-// while giving typed @fn code direct, checked access to hardware VRAM.
+// Describe a hardware memory region (VRAM) with typed variables. Because
+// `vram` is never written to an @output file, it emits 0 bytes to disk while
+// still giving @fn code typed access to the real hardware addresses.
 vram @at 0x2007_2000..0x2008_0000 {
     @static framebuf: [u8; 38400]
     @static text_buf: [u8; 4800]
 }
 
-// A pending (@at ?) scope: unplaced @at ? code is automatically omitted.
-// Mix raw typed assembly (@asm_fn), structured functions (@fn), visual
-// bitmaps (@bits), and external binary assets (@incbin) in the same program.
+// A relocatable region (@at ?) that must be @place'd at a concrete address to
+// be included in the build (anything left unplaced is automatically omitted).
+// Raw assembly, structured functions, bitmaps, and binary assets all live
+// together in the same lexical scope.
 game @at ? {
     @static player: Sprite = Sprite { x: 160, y: 120, .. }
 
-    // Raw RV32 assembly with a Midway Plus type signature (zero prologue/epilogue)
+    // Raw RISC-V assembly with a typed signature (no compiler prologue or
+    // epilogue; internal labels stay private to this function).
     @asm_fn puts(s: *u8) -> i32 {
         li a7, SYS_TEXT_PUTS
         ecall
         ret
     }
 
-    // Structured function: static types, locals, automated stack/register ABI,
-    // and zero '@' sigils inside the body.
+    // Structured function: static types, local variables, and automatic
+    // stack/register management (no '@' sigils inside function bodies).
     @fn draw_banner(s: *Sprite) -> i32 {
         puts("Hello from Midway!\n");
         let col: u32 = zext(u32, s.x) >> 3;
@@ -80,7 +86,7 @@ game @at ? {
         return draw_banner(&player);
     }
 
-    // Visual 1-bpp bitmap (LSB-left) and raw binary asset inclusion
+    // Inline 1-bpp visual bitmap (LSB-left) and raw external binary asset.
     @align 4
     cursor_icon:
         @bits "#......."
@@ -91,25 +97,28 @@ game @at ? {
         @incbin "assets/splash.bin"
 }
 
-// Concrete RAM layout: @place resolves the pending `game` scope at 0x2001_0000
+// Place the relocatable `game` region at its real RAM load address, and
+// assert at compile time that it fits within our 64 KB budget.
 ram_image @at 0x2001_0000 {
     @place game
 }
 @assert ram_image::size <= 65536, "program exceeds 64 KB budget"
 
-// Express binary file formats directly in-language with @tmpl, @crc32, and
-// @displace (emits `ram_image` bytes at file offset 32 while keeping all
-// internal code/data linked at their logical 0x2001_0000 RAM addresses).
+// Define an executable file format right in the language (no linker script or
+// external header tool). Templates are lexically scoped and hermetic.
+// @displace writes `img`'s bytes here at file offset 32 while keeping all of
+// its internal code and pointers linked for their real 0x2001_0000 RAM addresses.
 @tmpl exe_package(img, entry_pt) {
-    @text "OAEX"                // 4-byte magic
-    @u32 img::start             // load address (0x2001_0000)
-    @u32 entry_pt               // entry point  (game::entry)
+    @text "OAEX"                // 4-byte file magic
+    @u32 img::start             // RAM load address (0x2001_0000)
+    @u32 entry_pt               // entry point address (game::entry)
     @u32 img::size              // payload byte length
     @crc32 body                 // IEEE CRC-32 back-patched over `body`
     @fill 12, 0                 // reserved header padding
-    body @displace img          // stage `img` bytes here (body::start == 32)
+    body @displace img          // emit `img` bytes here (file offset 32)
 }
 
+// Instantiate the header + payload at file offset 0 and write it to disk.
 exe_file @at 0 {
     @inst exe_package(ram_image, game::entry)
 }
