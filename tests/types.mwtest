@@ -1,0 +1,185 @@
+# Midway Plus conformance tests: types, @type, @static, @const, @sizeof/@alignof
+
+@TEST types_sizeof_alignof_primitives_and_arrays
+@LEVEL plus
+@FILE main.mw
+@type Byte = u8
+@type Word = u32
+@type Ptr = *u8
+@type VoidPtr = *void
+@type FnPtr = fn(u32, *u8) -> i32
+@type Buf = [u16; 5]
+
+@const SZ_BUF = @sizeof(Buf)
+@const AL_BUF = @alignof(Buf)
+
+img @at 0x2006_0000 {
+    @u32 @sizeof(u8),   @alignof(u8)
+    @u32 @sizeof(i8),   @alignof(i8)
+    @u32 @sizeof(u16),  @alignof(u16)
+    @u32 @sizeof(i16),  @alignof(i16)
+    @u32 @sizeof(u32),  @alignof(u32)
+    @u32 @sizeof(i32),  @alignof(i32)
+    @u32 @sizeof(bool), @alignof(bool)
+    @u32 @sizeof(Ptr),  @alignof(Ptr)
+    @u32 @sizeof(VoidPtr), @alignof(VoidPtr)
+    @u32 @sizeof(FnPtr),   @alignof(FnPtr)
+    @u32 SZ_BUF, AL_BUF
+    @u32 @sizeof([Byte; SZ_BUF])
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+01 00 00 00  01 00 00 00   // u8:   size 1, align 1
+01 00 00 00  01 00 00 00   // i8:   size 1, align 1
+02 00 00 00  02 00 00 00   // u16:  size 2, align 2
+02 00 00 00  02 00 00 00   // i16:  size 2, align 2
+04 00 00 00  04 00 00 00   // u32:  size 4, align 4
+04 00 00 00  04 00 00 00   // i32:  size 4, align 4
+01 00 00 00  01 00 00 00   // bool: size 1, align 1
+04 00 00 00  04 00 00 00   // *u8:  size 4, align 4
+04 00 00 00  04 00 00 00   // *void: size 4, align 4
+04 00 00 00  04 00 00 00   // fn ptr: size 4, align 4
+0A 00 00 00  02 00 00 00   // [u16; 5]: size 10, align 2
+0A 00 00 00                // [Byte; 10]: size 10
+@END
+
+@TEST types_static_scalars_alignment_and_arrays
+@LEVEL plus
+@FILE main.mw
+@const FLAG_ON: bool = true
+@const FLAG_OFF: bool = false
+@const NEG: i16 = -2
+
+img @at 0x2006_0000 {
+    @static a: u8 = 0x11
+    // @static auto-aligns pc to natural alignment (2 for u16, 4 for u32)
+    @static b: u16 = 0x2233
+    @static c: bool = FLAG_ON
+    @static d: i32 = -1
+    @static e: [u8; 3] = [1, 2, 3]
+    @static s: [u8; _] = "Hi\0"
+    @static z: [u16; 2]
+    @static p: *u8 = s
+    @static q: *i32 = &d
+    @u32 FLAG_ON, FLAG_OFF, @sizeof(s), @sizeof(z)
+    @i16 NEG
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+11 00                      // a: u8 (0x11) + 1B align pad for b
+33 22                      // b: u16 (0x2233)
+01 00 00 00                // c: bool (1) + 3B align pad for d
+FF FF FF FF                // d: i32 (-1) at 0x2006_0008
+01 02 03                   // e: [u8; 3]
+48 69 00                   // s: [u8; 3] = "Hi\0" at 0x2006_000F
+00 00 00 00                // z: [u16; 2] zero-init at 0x2006_0012
+00 00                      // 2B align pad for p
+0F 00 06 20                // p: *u8 = &s (0x2006_000F)
+08 00 06 20                // q: *i32 = &d (0x2006_0008)
+01 00 00 00                // FLAG_ON = 1
+00 00 00 00                // FLAG_OFF = 0
+03 00 00 00                // @sizeof(s) = 3
+04 00 00 00                // @sizeof(z) = 4
+FE FF                      // @i16 NEG = -2
+@END
+
+@TEST types_virtual_static_and_displace_shift
+@LEVEL plus
+@FILE main.mw
+vram @at 0x2007_2000 {
+    @static pad_byte: u8
+    @static words: [u32; 4]
+    @static tail_flag: bool = true
+}
+
+payload @at 0x2006_0000 {
+    @static val: u32 = 0x12345678
+    @u32 vram::words
+    @u32 @sizeof(vram::words)
+    @u32 vram::tail_flag
+}
+
+pkg @at 0 {
+    @u32 0xAABBCCDD
+    body @displace payload
+    @u32 payload::val
+    @u32 body::val
+}
+@output "out.bin" pkg
+@EXPECT_HEX out.bin
+DD CC BB AA                // header
+78 56 34 12                // payload::val
+04 20 07 20                // vram::words (aligned to +4 -> 0x2007_2004)
+10 00 00 00                // @sizeof(vram::words) = 16
+14 20 07 20                // vram::tail_flag (0x2007_2014)
+00 00 06 20                // payload::val logical address
+04 00 00 00                // body::val effective address (shifted by @displace)
+@END
+
+@TEST types_conditional_and_templated_types
+@LEVEL plus
+@FILE main.mw
+@const WIDE = 1
+
+@if WIDE {
+    @type Elem = u32
+} @else {
+    @type Elem = u16
+}
+
+@tmpl make_pair_type(T) {
+    @struct Pair {
+        first: T,
+        second: T,
+    }
+}
+
+ns {
+    @inst make_pair_type(Elem)
+}
+
+img @at 0x2006_0000 {
+    @u32 @sizeof(Elem), @alignof(Elem)
+    @u32 @sizeof(ns::Pair), @alignof(ns::Pair)
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+04 00 00 00  04 00 00 00   // Elem = u32
+08 00 00 00  04 00 00 00   // ns::Pair = { u32, u32 }
+@END
+
+@TEST types_sizeof_in_layout_directives
+@LEVEL plus
+@FILE main.mw
+@type Entry = [u32; 3]     // 12 bytes, align 4
+
+img @at 0x2006_0000 {
+    @u8 0xAA
+    @align @alignof(Entry)
+    @fill @sizeof(Entry), 0x55
+    @assert img::size == 16
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+AA 00 00 00
+55 55 55 55 55 55 55 55 55 55 55 55
+@END
+
+@TEST types_use_preserves_type_and_static
+@LEVEL plus
+@FILE main.mw
+defs {
+    @type Id = u16
+    @const DEFAULT_ID: Id = 0x1234
+}
+
+@use defs::Id
+@use defs::DEFAULT_ID
+
+img @at 0x2006_0000 {
+    @static my_id: Id = DEFAULT_ID
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+34 12
+@END

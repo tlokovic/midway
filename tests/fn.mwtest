@@ -1,0 +1,368 @@
+# Midway Plus conformance tests: @fn, @asm_fn, ILP32 ABI, narrow arithmetic & control flow
+
+@TEST fn_ilp32_8_args_and_subword_ext
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let b: u8 = 200;
+        let sb: i8 = -5;
+        let h: u16 = 40000;
+        let sh: i16 = -300;
+        let w: u32 = 1000;
+        let sw: i32 = -50;
+        let flg: bool = true;
+        let cell: u8 = 7;
+
+        let r1: i32 = sum8(b, sb, h, sh, w, sw, flg, &cell);
+        // 200 + (-5) + 40000 + (-300) + 1000 + (-50) + 1 + 7 = 40853
+        let r2: i32 = asm_add_subword(sb, b);
+        // (-5) + 200 = 195 (checks ILP32 sign/zero extension in a0, a1)
+        return r1 + r2;
+    }
+
+    @fn sum8(
+        p0: u8, p1: i8, p2: u16, p3: i16,
+        p4: u32, p5: i32, p6: bool, p7: *u8
+    ) -> i32 {
+        let acc: i32 = bitcast(i32, zext(u32, p0));
+        acc += sext(i32, p1);
+        acc += bitcast(i32, zext(u32, p2));
+        acc += sext(i32, p3);
+        acc += bitcast(i32, p4);
+        acc += p5;
+        acc += bitcast(i32, zext(u32, p6));
+        acc += bitcast(i32, zext(u32, *p7));
+        return acc;
+    }
+
+    @asm_fn asm_add_subword(a: i8, b: u8) -> i32 {
+        add a0, a0, a1
+        ret
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 41048
+@END
+
+@TEST fn_narrow_width_arithmetic_wrap_and_shifts
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        // u8 wrap-around: +, -, *, <<
+        let u8a: u8 = 250;
+        let u8b: u8 = 10;
+        if (u8a + u8b) != 4 { return 1; }
+        let u8z: u8 = 0;
+        if (u8z - 1) != 255 { return 2; }
+        let u8m: u8 = 20;
+        if (u8m * u8m) != 144 { return 3; }
+        let u8s: u8 = 0x81;
+        let sh1: u8 = 1;
+        if (u8s << sh1) != 2 { return 4; }
+        if (u8s >> sh1) != 0x40 { return 5; }
+
+        // i8 wrap-around, arithmetic >>, signed / and %
+        let i8a: i8 = 120;
+        let i8b: i8 = 16;
+        if (i8a + i8b) != -120 { return 6; }
+        let i8min: i8 = -128;
+        if (i8min - 1) != 127 { return 7; }
+        let i8neg: i8 = -4;
+        if (i8neg >> 1) != -2 { return 8; }
+        let i8seven: i8 = -7;
+        if (i8seven / 2) != -3 { return 9; }
+        if (i8seven % 2) != -1 { return 10; }
+
+        // u16 and i16 wrap-around + cross-width unsigned shift RHS
+        let u16a: u16 = 0xFFFF;
+        if (u16a + 1) != 0 { return 11; }
+        let u16s: u16 = 0x8001;
+        let sh_u32: u32 = 1;
+        if (u16s << sh_u32) != 2 { return 12; }
+        let i16max: i16 = 32767;
+        if (i16max + 1) != -32768 { return 13; }
+
+        // RV32M div-by-zero semantics (no trap: div->-1, rem->a)
+        let num: i32 = 7;
+        let zero_v: i32 = 0;
+        if (num / zero_v) != -1 { return 14; }
+        if (num % zero_v) != 7 { return 15; }
+
+        return 0;
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 0
+@END
+
+@TEST fn_control_flow_and_short_circuit
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let sum: i32 = 0;
+
+        // for loop with continue (must execute step) and break
+        for let i: i32 = 0; i < 10; i += 1 {
+            if (i % 2) == 0 {
+                continue;
+            }
+            if i == 9 {
+                break;
+            }
+            sum += i;  // 1 + 3 + 5 + 7 = 16
+        }
+
+        // while loop
+        let w: i32 = 3;
+        while w > 0 {
+            sum += w;  // +3 +2 +1 = 22
+            w -= 1;
+        }
+
+        // infinite loop with break
+        let k: i32 = 0;
+        loop {
+            k += 1;
+            if k == 4 {
+                break;
+            }
+        }
+        sum += k;  // 26
+
+        // for with omitted cond (infinite)
+        for let j: i32 = 0; ; j += 1 {
+            if j == 5 {
+                sum += j;  // 31
+                break;
+            }
+        }
+
+        // Short-circuit && and || must not dereference null
+        let p: *i32 = null;
+        if p != null && *p == 123 {
+            return -1;
+        }
+        if p == null || *p == 123 {
+            sum += 10;  // 41
+        } else {
+            return -2;
+        }
+
+        return sum;
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 41
+@END
+
+@TEST fn_match_patterns_and_loop_break
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let total: i32 = 0;
+        for let x: i32 = -2; x <= 6; x += 1 {
+            total += classify(x);
+        }
+        // -2->10, -1->10, 0->1, 1->20, 2->20, 3->20, 4->5, 5->99, 6->99
+        // = 10+10+1+20+20+20+5+99+99 = 284
+
+        // break inside match targets the enclosing loop
+        let stopped_at: i32 = 0;
+        for let i: i32 = 0; i < 10; i += 1 {
+            match i {
+                3 => {
+                    stopped_at = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+
+        // bool match
+        let bval: i32 = match_bool(true) + match_bool(false);  // 7 + 3 = 10
+        return total + stopped_at + bval;  // 284 + 3 + 10 = 297
+    }
+
+    @fn classify(v: i32) -> i32 {
+        const SZ = sizeof(u32);
+        match v {
+            -2 | -1 => { return 10; }
+            0 => { return 1; }
+            1 | 2 | 3 => { return 20; }
+            SZ => { return 5; }
+            _ => { return 99; }
+        }
+    }
+
+    @fn match_bool(b: bool) -> i32 {
+        match b {
+            true => { return 7; }
+            false => { return 3; }
+        }
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 297
+@END
+
+@TEST fn_conversions_pointers_and_compound_lhs_once
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        // Conversion builtins
+        let u8v: u8 = 0xAB;
+        let u32v: u32 = zext(u32, u8v);
+        if trunc(u8, u32v) != 0xAB { return 1; }
+
+        let i8v: i8 = -3;
+        let i32v: i32 = sext(i32, i8v);
+        if i32v != -3 { return 2; }
+        if trunc(i8, i32v) != -3 { return 3; }
+
+        let bits: u32 = bitcast(u32, i32v);
+        if bits != 0xFFFF_FFFD { return 4; }
+
+        let x: u32 = 0x12345678;
+        let px: *u32 = &x;
+        let vp: *void = bitcast(*void, px);
+        let addr: u32 = ptr_to_u32(vp);
+        let px2: *u32 = u32_to_ptr(*u32, addr);
+        if *px2 != 0x12345678 { return 5; }
+
+        // Pointer ordering
+        let arr: [u32; 4];
+        arr[0] = 10;
+        arr[1] = 20;
+        arr[2] = 30;
+        arr[3] = 40;
+        let p0: *u32 = &arr[0];
+        let p2: *u32 = &arr[2];
+        if !(p0 < p2 && p2 > p0 && p0 <= p0 && p2 >= p0) { return 6; }
+
+        // Compound assignment must evaluate LHS address only once
+        let idx: u32 = 0;
+        arr[bump(&idx)] += 5;  // bump returns 0, increments idx to 1
+        if idx != 1 { return 7; }
+        if arr[0] != 15 { return 8; }
+        if arr[1] != 20 { return 9; }
+
+        return 0;
+    }
+
+    @fn bump(p: *u32) -> u32 {
+        let old: u32 = *p;
+        *p = old + 1;
+        return old;
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 0
+@END
+
+@TEST fn_recursion_fn_ptrs_local_static_and_shadowing
+@LEVEL plus
+@FILE main.mw
+@type BinOp = fn(i32, i32) -> i32
+
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        // Recursion (fib(10) == 55)
+        let f10: i32 = fib(10);
+
+        // Function pointer calls
+        let op: BinOp = add_i32;
+        let r1: i32 = op(10, 20);  // 30
+        op = sub_i32;
+        let r2: i32 = op(10, 3);   // 7
+
+        // Function-local static persists across calls
+        let c1: i32 = counter();   // 1
+        let c2: i32 = counter();   // 2
+        let c3: i32 = counter();   // 3
+
+        // Inner block shadowing + reserved-word separation inside @fn
+        let a0: i32 = 100;
+        let start: i32 = 5;
+        {
+            let a0: i32 = 1;
+            start += a0;           // 6
+        }
+        // outer a0 is still 100; 55 + 30 + 7 + 1 + 2 + 3 + 100 + 6 = 204
+        return f10 + r1 + r2 + c1 + c2 + c3 + a0 + start;
+    }
+
+    @fn fib(n: i32) -> i32 {
+        if n <= 1 {
+            return n;
+        }
+        return fib(n - 1) + fib(n - 2);
+    }
+
+    @fn add_i32(a: i32, b: i32) -> i32 {
+        return a + b;
+    }
+
+    @fn sub_i32(a: i32, b: i32) -> i32 {
+        return a - b;
+    }
+
+    @fn counter() -> i32 {
+        static n: i32 = 0;
+        n += 1;
+        return n;
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 204
+@END
+
+@TEST fn_strings_ecall_sizeof_and_layout_const
+@LEVEL plus
+@FILE main.mw
+@const APP_SZ = app::size
+
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        puts("Midway Plus");
+        putc('!');
+        putc('\n');
+
+        let buf: [u16; 6];
+        let buf_bytes: u32 = sizeof(buf);  // 12, not 4
+        // Layout-dependent untyped @const has concrete type u32 inside @fn
+        let sz: u32 = APP_SZ;
+        if sz == 0 {
+            return -1;
+        }
+        return bitcast(i32, buf_bytes);
+    }
+
+    @asm_fn puts(s: *u8) -> i32 {
+        li a7, 0x0110
+        ecall
+        ret
+    }
+
+    @asm_fn putc(ch: u8) -> i32 {
+        li a7, 0x0081
+        ecall
+        ret
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 12
+@EXPECT_OUT
+Midway Plus!
+@END

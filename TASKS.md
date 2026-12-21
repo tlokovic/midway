@@ -213,7 +213,7 @@ compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
   - Add thorough self-tests assembling real `RV32IMC` binaries via `mw_core.py`
     (verifying RV32I/M/C semantics, div-by-zero / `INT32_MIN / -1`, output
     `ecall`s, and every ABI/memory trap).
-- [ ] **Midway Plus conformance suites (`tests/`):**
+- [x] **Midway Plus conformance suites (`tests/`):**
   - Author `tests/types.mwtest`, `tests/structs.mwtest`, `tests/fn.mwtest`,
     and `tests/plus_errors.mwtest` (covering `E7xx–E8xx`, `@sizeof`/`@alignof`
     tier rules, ILP32 calling convention, and RV32 narrow-width arithmetic),

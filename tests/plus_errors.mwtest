@@ -1,0 +1,587 @@
+# Midway Plus conformance tests: normative error codes E701-E713, E801-E812 & placement
+
+# --- E7xx: Types, @struct, @type, @static & Typed @const ---
+
+@TEST err_e701_unknown_type
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @static x: NoSuchType = 0
+}
+@output "out.bin" app
+@EXPECT_ERR E701 2
+@END
+
+@TEST err_e702_implicit_int_conversion
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let a: u8 = 1;
+        let b: u32 = a;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E702 4
+@END
+
+@TEST err_e702_binary_op_type_mismatch
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let a: u8 = 1;
+        let b: u32 = 2;
+        let c: u32 = a + b;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E702 5
+@END
+
+@TEST err_e703_zero_array_len
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @static buf: [u8; 0]
+}
+@output "out.bin" app
+@EXPECT_ERR E703 2
+@END
+
+@TEST err_e704_empty_struct
+@LEVEL plus
+@FILE main.mw
+@struct Empty {
+}
+app @at 0x2006_0000 {
+    @u32 0
+}
+@output "out.bin" app
+@EXPECT_ERR E704 1
+@END
+
+@TEST err_e705_direct_struct_cycle
+@LEVEL plus
+@FILE main.mw
+@struct A {
+    b: B,
+}
+@struct B {
+    a: A,
+}
+app @at 0x2006_0000 {
+    @u32 0
+}
+@output "out.bin" app
+@EXPECT_ERR E705 1
+@END
+
+@TEST err_e706_duplicate_struct_field
+@LEVEL plus
+@FILE main.mw
+@struct Dup {
+    x: u32,
+    x: u16,
+}
+app @at 0x2006_0000 {
+    @u32 0
+}
+@output "out.bin" app
+@EXPECT_ERR E706 3
+@END
+
+@TEST err_e706_unknown_struct_field
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = Pt { x: 1 };
+        return p.y;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E706 7
+@END
+
+@TEST err_e707_struct_pass_by_value
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+app @at 0x2006_0000 {
+    @fn bad(p: Pt) -> i32 {
+        return p.x;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E707 5
+@END
+
+@TEST err_e707_struct_assign_by_value
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let a = Pt { x: 1 };
+        let b = Pt { x: 2 };
+        a = b;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E707 8
+@END
+
+@TEST err_e708_struct_lit_missing_field_no_dotdot
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32 = 0,
+    y: i32 = 0,
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = Pt { x: 1 };
+        return p.x;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E708 7
+@END
+
+@TEST err_e708_struct_lit_invalid_context
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = Pt { x: 1 };
+        p = Pt { x: 2 };
+        return p.x;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E708 7
+@END
+
+@TEST err_e709_static_bare_string_for_ptr
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @static p: *u8 = "hello\0"
+}
+@output "out.bin" app
+@EXPECT_ERR E709 2
+@END
+
+@TEST err_e709_static_string_len_mismatch
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @static s: [u8; 4] = "hi\0"
+}
+@output "out.bin" app
+@EXPECT_ERR E709 2
+@END
+
+@TEST err_e710_sizeof_runtime_expr
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let a: u32 = 1;
+        let b: u32 = 2;
+        let s: u32 = sizeof(a + b);
+        return bitcast(i32, s);
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E710 5
+@END
+
+@TEST err_e711_sizeof_in_if_cond
+@LEVEL plus
+@FILE main.mw
+@if @sizeof(u32) == 4 {
+    app @at 0x2006_0000 {
+        @u32 1
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E711 1
+@END
+
+@TEST err_e711_sizeof_via_const_in_if
+@LEVEL plus
+@FILE main.mw
+@const SZ = @sizeof(u32)
+@if SZ == 4 {
+    app @at 0x2006_0000 {
+        @u32 1
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E711 2
+@END
+
+@TEST err_e712_bare_void_type
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @static x: void
+}
+@output "out.bin" app
+@EXPECT_ERR E712 2
+@END
+
+@TEST err_e713_addr_of_array
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let arr: [u8; 4];
+        let p = &arr;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E713 4
+@END
+
+# --- E8xx: Embedded Functions (@fn & @asm_fn) ---
+
+@TEST err_e801_too_many_params
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn nine(a: u32, b: u32, c: u32, d: u32, e: u32, f: u32, g: u32, h: u32, i: u32) -> u32 {
+        return a;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E801 2
+@END
+
+@TEST err_e802_call_arg_count_mismatch
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn f(a: u32, b: u32) -> u32 {
+        return a + b;
+    }
+    @fn main() -> i32 {
+        let r: u32 = f(1);
+        return bitcast(i32, r);
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E802 6
+@END
+
+@TEST err_e802_call_arg_type_mismatch
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn f(a: u32) -> u32 {
+        return a;
+    }
+    @fn main() -> i32 {
+        let x: u8 = 1;
+        let r: u32 = f(x);
+        return bitcast(i32, r);
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E802 7
+@END
+
+@TEST err_e803_missing_definite_return
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main(x: i32) -> i32 {
+        if x > 0 {
+            return 1;
+        }
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E803 2
+@END
+
+@TEST err_e803_return_value_in_void_fn
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn helper() {
+        return 1;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E803 3
+@END
+
+@TEST err_e804_break_outside_loop
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        break;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E804 3
+@END
+
+@TEST err_e804_continue_outside_loop
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        continue;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E804 3
+@END
+
+@TEST err_e805_non_bool_if_cond
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let x: u32 = 1;
+        if x {
+            return 1;
+        }
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E805 4
+@END
+
+@TEST err_e805_non_bool_while_cond
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let x: i32 = 1;
+        while x {
+            break;
+        }
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E805 4
+@END
+
+@TEST err_e806_duplicate_match_pattern
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main(x: i32) -> i32 {
+        match x {
+            1 | 2 => { return 10; }
+            2 => { return 20; }
+            _ => { return 0; }
+        }
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E806 5
+@END
+
+@TEST err_e806_invalid_match_scrutinee
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main(p: *u8) -> i32 {
+        match p {
+            _ => { return 0; }
+        }
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E806 3
+@END
+
+@TEST err_e807_addr_of_const
+@LEVEL plus
+@FILE main.mw
+@const K: u32 = 5
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = &K;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E807 4
+@END
+
+@TEST err_e807_assign_to_const
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        const K: u32 = 5;
+        K = 6;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E807 4
+@END
+
+@TEST err_e808_void_ptr_arith
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main(p: *void) -> i32 {
+        let q: *void = p + 1;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E808 3
+@END
+
+@TEST err_e808_mismatched_ptr_cmp
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main(a: *u8, b: *u16) -> i32 {
+        if a == b {
+            return 1;
+        }
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E808 3
+@END
+
+@TEST err_e809_unary_minus_on_unsigned
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let x: u32 = 5;
+        let y: u32 = -x;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E809 4
+@END
+
+@TEST err_e810_same_width_zext
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let x: u32 = 5;
+        let y: u32 = zext(u32, x);
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E810 4
+@END
+
+@TEST err_e810_bitcast_bool
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let b: bool = true;
+        let x: u8 = bitcast(u8, b);
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E810 4
+@END
+
+@TEST err_e811_missing_let_type_annotation
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let x = 0;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E811 3
+@END
+
+@TEST err_e812_call_non_function
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let x: u32 = 5;
+        x();
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E812 4
+@END
+
+# --- Placement & Inner Scoping ---
+
+@TEST err_e202_fn_in_namespace
+@LEVEL plus
+@FILE main.mw
+@fn bad() -> i32 {
+    return 0;
+}
+app @at 0x2006_0000 {
+    @u32 0
+}
+@output "out.bin" app
+@EXPECT_ERR E202 1
+@END
+
+@TEST err_e202_static_in_namespace
+@LEVEL plus
+@FILE main.mw
+@static bad: u32 = 0
+app @at 0x2006_0000 {
+    @u32 0
+}
+@output "out.bin" app
+@EXPECT_ERR E202 1
+@END
+
+@TEST err_e302_duplicate_local_in_same_block
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let x: u32 = 1;
+        let x: u32 = 2;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E302 4
+@END
