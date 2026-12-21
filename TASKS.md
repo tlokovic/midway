@@ -34,6 +34,11 @@ and design rationale, see `docs/Architecture.md` and
   conformance tests in `tests/*.mwtest` -> Python reference implementation in
   `python/` -> Oasis32 native implementation in `oasis32/` + hardware
   verification.
+- **Spec hardening during bring-up:** Treat `helpfiles/` as living until
+  Stage 3 self-hosting is complete — actively surface spec gaps, ambiguities,
+  contradictions, or ergonomic friction encountered while implementing or
+  porting real Oasis32 targets, and fold agreed refinements back into
+  `helpfiles/` and `tests/*.mwtest` rather than silently working around them.
 
 ---
 

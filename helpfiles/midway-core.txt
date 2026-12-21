@@ -42,7 +42,9 @@ identical output (`help midway-plus`). Normative error codes referenced as
         @u32      @i32      @text     @fill     @const    @place    @displace
         @tmpl     @inst     @if       @elif     @else     @use      @crc32
         @output   @import   @line     @pc
-    - Reserved words: lowercase RISC-V mnemonics, register names
+    - Reserved words: lowercase RISC-V mnemonics (including dotted forms
+      such as fence.i, c.addi, and lr.w.aqrl, which are lexed as instruction
+      mnemonics rather than general identifiers), register names
       (zero..t6, x0..x31, fp), and CSR names are reserved.
 
   2.4 Literals
@@ -185,8 +187,10 @@ identical output (`help midway-plus`). Normative error codes referenced as
       - @use <scope_path>::* excludes reserved scope properties (start, end,
         size) and private @import bindings of <scope_path>. Duplicate or
         conflicting names introduced by @use in the same scope are [E308].
-      - @use is a compile-time alias, not a reference; it does not force an
-        unused @at ? target to be placed.
+      - @use is a Stratum-1 compile-time alias, not a reference: it does not
+        force an unused @at ? target to be placed, and it resolves only
+        against static declarations and static labels (not symbols created
+        dynamically inside @if or @inst).
 
     Placement rules (violations are [E202] or [E501]):
       File top-level only
@@ -246,7 +250,9 @@ identical output (`help midway-plus`). Normative error codes referenced as
       { ... } child inside one [E409]). Incorporates it at the enclosing
       layout scope's current pc (resolving it if the enclosing scope is
       resolved, or composing it into a larger pending scope otherwise).
-    - At-most-once: each @at ? scope may be @placed at most once [E410].
+    - At-most-once & acyclicity: each @at ? scope may be @placed at most once
+      [E410]; cyclic @place dependencies report [E414] (taking precedence
+      over [E410] when a back-edge closes an active placement cycle).
     - Equivalent paths: referring through the original lexical path
       (strings::code::len) or through an optional placed alias (app::s::len)
       resolves to the exact same addresses. If the enclosing scope is later
@@ -429,7 +435,15 @@ identical output (`help midway-plus`). Normative error codes referenced as
       ABI register names (zero, ra, sp, gp, tp, t0-t6, s0-s11, a0-a7, fp) and
       x0-x31. Memory operands use offset(rs1) where offset is any assembly-
       time expression, including parenthesized expressions such as
-      lw t0, (BASE + 4)(s0).
+      lw t0, (BASE + 4)(s0); RV32A atomics use (rs1). Additional accepted gas
+      operand forms:
+        * fence with 0 operands expands to 'fence iorw, iorw'.
+        * jalr accepts 1-op (jalr rs1), 2-op (jalr rd, off(rs1)), and 3-op
+          (jalr rd, rs1, imm).
+        * c.addi, c.li, c.srli, c.srai, c.slli, c.andi, c.sub/xor/or/and use
+          the standard 2-operand RV32C form (e.g. c.addi a0, -1).
+        * c.lui accepts non-zero signed 6-bit immediates (-32..-1, 1..31) or
+          their 20-bit unsigned equivalents (0xFFFE0..0xFFFFF).
     - Standard pseudoinstructions & canonical expansions (matching GNU gas):
         1-instruction:
           mv, nop, not, neg, seqz, snez, sltz, sgtz, j, jr, ret,
