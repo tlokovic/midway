@@ -173,6 +173,7 @@ def tokenize_plus(data: bytes, filename: str) -> list[Token]:
     tokens: list[Token] = []
     cur_file = filename
     line = 1
+    line_pinned = False
     i = 0
     n = len(src)
     expect_fn_body = False
@@ -193,12 +194,14 @@ def tokenize_plus(data: bytes, filename: str) -> list[Token]:
                 i += 2
             else:
                 i += 1
-            line += 1
+            if not line_pinned:
+                line += 1
             continue
         if ch == "\n":
             tokens.append(Token("NEWLINE", "\n", loc_here()))
             i += 1
-            line += 1
+            if not line_pinned:
+                line += 1
             continue
 
         if ch == "/" and i + 1 < n and src[i + 1] == "/":
@@ -223,11 +226,13 @@ def tokenize_plus(data: bytes, filename: str) -> list[Token]:
                         i += 2
                     else:
                         i += 1
-                    line += 1
+                    if not line_pinned:
+                        line += 1
                 elif src[i] == "\n":
                     spanned_nl = True
                     i += 1
-                    line += 1
+                    if not line_pinned:
+                        line += 1
                 else:
                     i += 1
             if not closed:
@@ -282,17 +287,17 @@ def tokenize_plus(data: bytes, filename: str) -> list[Token]:
             if j == i + 1 or word not in _PLUS_DIRECTIVES:
                 raise MidwayError("E200", start_loc, f"unknown directive {word!r}")
             i = j
-            if word == "@line":
+            if word in ("@line", "@bigline"):
                 while i < n and src[i] in (" ", "\t"):
                     i += 1
                 num_start = i
                 while i < n and ("0" <= src[i] <= "9" or src[i] == "_"):
                     i += 1
                 if i == num_start:
-                    raise MidwayError("E200", start_loc, "@line expects positive line number")
+                    raise MidwayError("E200", start_loc, f"{word} expects positive line number")
                 new_line = _parse_number(src[num_start:i], start_loc)
                 if new_line <= 0:
-                    raise MidwayError("E200", start_loc, "@line expects positive line number")
+                    raise MidwayError("E200", start_loc, f"{word} expects positive line number")
                 while i < n and src[i] in (" ", "\t"):
                     i += 1
                 new_file = cur_file
@@ -326,9 +331,10 @@ def tokenize_plus(data: bytes, filename: str) -> list[Token]:
                 elif i < n and src[i] == ";":
                     i += 1
                 elif i < n:
-                    raise MidwayError("E200", start_loc, "unexpected token after @line")
+                    raise MidwayError("E200", start_loc, f"unexpected token after {word}")
                 cur_file = new_file
                 line = new_line
+                line_pinned = word == "@bigline"
                 tokens.append(Token("NEWLINE", "\n", start_loc))
                 continue
 

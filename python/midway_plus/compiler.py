@@ -1374,16 +1374,24 @@ class PlusCompiler:
         multi = len(self.module_order) > 1
         cur_file: list[str | None] = [None]
         cur_line: list[int] = [0]
+        cur_pinned: list[bool] = [False]
 
         def add_line(text: str) -> None:
             lines.append(text)
-            cur_line[0] += 1
+            if not cur_pinned[0]:
+                cur_line[0] += 1
 
-        def emit_line_tag(loc: SourceLoc, pad: str) -> None:
-            if cur_file[0] != loc.file or cur_line[0] != loc.line:
-                lines.append(f"{pad}@line {loc.line} {escape_bytes(loc.file.encode('cp437'))}")
-                cur_file[0] = loc.file
-                cur_line[0] = loc.line
+        def emit_line_tag(loc: SourceLoc, pad: str, pin: bool = False) -> None:
+            if cur_pinned[0] == pin and cur_file[0] == loc.file and cur_line[0] == loc.line:
+                return
+            directive = "@bigline" if pin else "@line"
+            if cur_file[0] != loc.file:
+                lines.append(f"{pad}{directive} {loc.line} {escape_bytes(loc.file.encode('cp437'))}")
+            else:
+                lines.append(f"{pad}{directive} {loc.line}")
+            cur_file[0] = loc.file
+            cur_line[0] = loc.line
+            cur_pinned[0] = pin
 
         if multi:
             add_line("__mods {")
@@ -1773,7 +1781,7 @@ class PlusCompiler:
         emit_line_tag: Any,
     ) -> None:
         ty = self._resolve_static_type(sym)
-        emit_line_tag(sym.loc, pad)
+        emit_line_tag(sym.loc, pad, pin=True)
         if ty.align > 1:
             add_line(f"{pad}@align {ty.align}")
         add_line(f"{pad}{sym.name}:")

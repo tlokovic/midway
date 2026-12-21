@@ -41,8 +41,8 @@ identical output (`help midway-plus`). Normative error codes referenced as
         @at       @align    @norvc    @u8       @i8       @u16      @i16
         @u32      @i32      @text     @bits     @bits_msb @incbin   @fill
         @const    @place    @displace @tmpl     @inst     @if       @elif
-        @else     @use      @crc32    @output   @import   @line     @pc
-        @assert
+        @else     @use      @crc32    @output   @import   @line     @bigline
+        @pc       @assert
     - Reserved words: lowercase RISC-V mnemonics (including dotted forms
       such as fence.i, c.addi, and lr.w.aqrl, which are lexed as instruction
       mnemonics rather than general identifiers), register names
@@ -66,7 +66,7 @@ identical output (`help midway-plus`). Normative error codes referenced as
     - String literals: double-quoted CP437 byte sequence ("hello\n";
       unterminated is [E101]). Valid in @text "..." (raw bytes with NO
       automatic NUL terminator), @bits/@bits_msb "...", @assert message,
-      @incbin/@import/@output/@line paths, and @tmpl args.
+      @incbin/@import/@output/@line/@bigline paths, and @tmpl args.
 
 3. SCOPES, NAMESPACES & NAME RESOLUTION
 ---------------------------------------
@@ -203,7 +203,7 @@ identical output (`help midway-plus`). Normative error codes referenced as
         @const, @tmpl, @use.
       Any scope (namespace, anchored, or pending)
         [name] { ... }, @inst (when expanded items are legal at that site),
-        @if/@elif/@else, @assert, @line.
+        @if/@elif/@else, @assert, @line, @bigline.
       namespace only
         name @at ? { ... }.
       namespace or anchored only
@@ -232,16 +232,19 @@ identical output (`help midway-plus`). Normative error codes referenced as
       fall back to implementation/system search directories (missing or
       unreadable file is [E309]).
 
-  @line (diagnostic source/line tagging)
-    @line <line_number> "<filename>"
-    @line <line_number>
+  @line & @bigline (diagnostic source/line tagging)
+    @line <line_number> ["<filename>"]
+    @bigline <line_number> ["<filename>"]
 
     Valid anywhere in the outer layer (top-level or inside any scope). Sets
     the logical line number (a positive integer literal) and optional
-    filename reported in diagnostics for the following line. Emits zero
-    bytes, introduces no symbols, and affects diagnostics only (does not
-    alter the physical directory used to resolve relative
-    @import/@incbin/@output).
+    filename reported in diagnostics for the following line. @line increments
+    the logical line number on each subsequent newline (ideal for verbatim
+    source blocks), whereas @bigline pins the logical line number across
+    subsequent newlines until the next @line or @bigline (ideal for multi-
+    line lowered code generated from a single source line). Both emit zero
+    bytes, introduce no symbols, and affect diagnostics only (never altering
+    the physical directory used for relative @import/@incbin/@output).
 
 5. LAYOUT COMPOSITION
 ---------------------

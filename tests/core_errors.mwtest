@@ -563,3 +563,30 @@ app @at 0 {
 @output "out.bin" app
 @EXPECT_ERR E505 1
 @END
+
+@TEST err_bigline_pins_and_line_resumes
+@LEVEL core
+@FILE main.mw
+@bigline 42 "gen.mw"
+app @at 0 {
+    @u32 1
+    @u32 2
+    @u32 missing_sym
+}
+@output "out.bin" app
+@EXPECT_ERR E301 42 gen.mw
+@END
+
+@TEST err_line_unpins_after_bigline
+@LEVEL core
+@FILE main.mw
+@bigline 42 "gen.mw"
+app @at 0 {
+    @u32 1
+@line 10
+    @u32 2
+    @u32 missing_sym
+}
+@output "out.bin" app
+@EXPECT_ERR E301 11 gen.mw
+@END

@@ -271,7 +271,7 @@ class _FnLowererO0:
         frame_size = align_up(self.max_frame_used, 16)
 
         # Emit lowered Midway Core function block
-        emit_line_tag(self.sym.loc, pad)
+        emit_line_tag(self.sym.loc, pad, pin=True)
         add_line(f"{pad}@align 4")
         add_line(f"{pad}{self.sym.name}:")
         add_line(f"{pad}{{")
@@ -287,10 +287,10 @@ class _FnLowererO0:
             add_line(f"{ipad}li t6, {frame_size}")
             add_line(f"{ipad}add s0, sp, t6")
 
-        # Body instructions
+        # Body instructions (use @bigline so each Plus source line pins its lowered block)
         for loc, text in self.insns:
             if loc is not None:
-                emit_line_tag(loc, ipad)
+                emit_line_tag(loc, ipad, pin=True)
             add_line(f"{ipad}{text}")
 
         # Epilogue
@@ -302,7 +302,7 @@ class _FnLowererO0:
 
         # Tail pool: local statics
         for ps in self.pool_statics:
-            emit_line_tag(ps.loc, ipad)
+            emit_line_tag(ps.loc, ipad, pin=True)
             if ps.ty.align > 1:
                 add_line(f"{ipad}@align {ps.ty.align}")
             add_line(f"{ipad}{ps.label}:")
