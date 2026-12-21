@@ -146,17 +146,28 @@ Deliver a complete, conformant **Midway Plus** front-end in Python that lowers
 compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
 
 ### Tasks
-- [ ] **Midway Plus conformance suites (`tests/`):**
+- [ ] **Midway Plus conformance suites & headless RV32IMAC test runner (`tests/`, `python/`):**
   - Author `tests/types.mwtest`, `tests/structs.mwtest`, `tests/fn.mwtest`,
     and `tests/plus_errors.mwtest` (covering `E7xx–E8xx`, `@sizeof`/`@alignof`
     tier rules, ILP32 calling convention, and RV32 narrow-width arithmetic).
-- [ ] **Python Midway Plus front-end (`python/`):**
+  - Add a minimal, headless pure-Python `RV32IMAC` CPU runner (~250 LOC) to
+    `mw_test.py` strictly for executing portable `@LEVEL plus` compiler tests
+    (flat RAM + entry return / minimal test-harness `ecall`, enforcing 16-byte
+    `sp` alignment, `s0–s11`/`gp`/`tp` callee-saved sentinels, and unaligned/
+    OOB memory traps — **explicitly zero Oasis32 hardware/BIOS/DOS emulation**).
+- [ ] **Python Midway Plus front-end (`python/`, `-O0` baseline):**
   - Lower `@type`, `@struct`, `@static`, typed `@const`, `@asm_fn`, and `@fn`
-    to pure Midway Core (`.core.mw`) with `@line` tags and `--emit-core`,
-    running zero layout passes (Normative Lowerability Invariant).
-  - Verify against Midway Plus conformance tests (assemble with Core + run
-    on RV32 simulator/Oasis32 hardware).
-- [ ] **Compact codegen optimizations (target ~1.05x–1.20x hand-written `RV32IMAC`):**
+    to pure, readable Midway Core (`.core.mw`) with `@line` tags and
+    `--emit-core`, running zero layout passes (Normative Lowerability
+    Invariant).
+  - Implement a dead-simple, obviously-correct `-O0` stack-oriented codegen
+    baseline and verify 100% of Midway Plus conformance tests in the headless
+    RV32IMAC runner (plus spot-checks on real Oasis32 hardware).
+- [ ] **Compact codegen optimizations (`-O1`, target ~1.05x–1.20x hand-written `RV32IMAC`):**
+  - **Permanent `-O0` differential oracle:** Keep `--opt=0` intact alongside
+    `--opt=1`; run every Plus conformance test under **both** `-O0` and `-O1`
+    and assert identical execution results (and allow instant `--opt=0`
+    bisection on hardware if a compiler bug is ever suspected).
   - Register-pinned scalar locals (`a0–a7`/`t0–t6` zero-frame leaf `@fn`s;
     `s0–s11` non-leaf `@fn`s) + `t0–t6` expression register stack.
   - Direct `RV32C` (`c.*`) emission from `@fn` codegen (prioritizing
