@@ -7,7 +7,7 @@ Two-stage pipeline preserving the Normative Lowerability Invariant:
 
 Usage:
   python mw_plus.py <entry.mw> [-I DIR ...] [--out-dir DIR] [--emit-core]
-                    [--emit-expanded] [--opt 0] [--depfile FILE]
+                    [--emit-expanded] [--opt basic|size] [--depfile FILE]
                     [--depfile-target TARGET]
 """
 
@@ -50,10 +50,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--opt",
-        type=int,
-        choices=(0, 1),
-        default=1,
-        help="Codegen optimization level (0=baseline oracle, 1=compact default)",
+        choices=("basic", "size"),
+        default="size",
+        help="Codegen optimization mode (basic=unoptimized oracle, size=compact default)",
     )
     parser.add_argument(
         "--depfile",
@@ -73,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = Path(args.out_dir) if args.out_dir else entry_dir
 
     try:
-        compiler = PlusCompiler(search_dirs=search_dirs, opt_level=args.opt)
+        compiler = PlusCompiler(search_dirs=search_dirs, opt_mode=args.opt)
         core_src = compiler.compile_to_core(entry_path)
 
         if args.emit_core:

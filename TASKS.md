@@ -237,18 +237,18 @@ compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
     `@fn` to readable Midway Core.
   - Verify 100% of Midway Plus conformance tests (all 60 Plus + 119 Core) in
     the headless `RV32IMC` runner (plus spot-checks on real Oasis32 hardware).
-- [x] **Compact codegen `-O1` — Register allocation, folding & differential oracle (`python/midway_plus/`):**
-  - **Permanent `-O0` differential oracle:** Keep `--opt 0` intact alongside
-    `--opt 1` (making `--opt 1` the default once validated); run every `@LEVEL
-    plus` test in `mw_test.py` under **both** `-O0` and `-O1` and assert
-    identical execution results.
+- [x] **Compact codegen (`--opt size`) — Register allocation, folding & differential oracle (`python/midway_plus/`):**
+  - **Permanent `--opt basic` differential oracle:** Keep `--opt basic` intact
+    alongside `--opt size` (default); run every `@LEVEL plus` test in
+    `mw_test.py` under **both** `basic` and `size` and assert identical
+    execution results.
   - Register-pinned non-address-taken scalar locals (`a0–a7`/`t3–t6` zero-frame
     leaf `@fn`s; `s0–s11` non-leaf `@fn`s prioritizing `s0–s1`, `sp`-relative
     stack without `fp`) + `t0–t6` expression register stack.
   - Immediate ALU (`addi`/`andi`/`ori`/`xori`/`slli`/`srli`/`srai`), struct/
     array offset (`off(reg)`), compare-branch (`beq`/`bne`/`blt`/`bge`), and
     in-place register compound-assignment folding.
-- [ ] **Compact codegen `-O1` — RV32C compression, peephole & size polishing (`python/midway_plus/`):**
+- [ ] **Compact codegen (`--opt size`) — RV32C compression, peephole & size polishing (`python/midway_plus/`):**
   - Direct `RV32C` (`c.*`) emission from `@fn` codegen (honoring enclosing
     `@norvc { ... }`).
   - 2-instruction peephole pass (redundant `mv`, `j L; L:`, store-then-load,

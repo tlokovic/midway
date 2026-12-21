@@ -237,9 +237,9 @@ class Scope:
 class PlusCompiler:
     """Two-pass Midway Plus front-end lowering `.mw` to pure Midway Core `.core.mw`."""
 
-    def __init__(self, search_dirs: list[Path] | None = None, opt_level: int = 0) -> None:
+    def __init__(self, search_dirs: list[Path] | None = None, opt_mode: str = "size") -> None:
         self.search_dirs = search_dirs or []
-        self.opt_level = opt_level
+        self.opt_mode = opt_mode
         self.modules: dict[str, Scope] = {}
         self.module_order: list[Scope] = []
         self.expansion_steps = 0
@@ -1902,7 +1902,7 @@ class PlusCompiler:
         add_line: Any,
         emit_line_tag: Any,
     ) -> None:
-        if self.opt_level >= 1:
+        if self.opt_mode != "basic":
             from .fn_codegen_o1 import lower_fn_o1
 
             lower_fn_o1(self, sym, pad, multi, add_line, emit_line_tag)
