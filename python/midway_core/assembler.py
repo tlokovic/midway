@@ -599,6 +599,7 @@ class Assembler:
                         raise MidwayError("E202", st.loc, "@output only allowed at file top-level")
                     src_dir = scope.root().file_path.parent if scope.root().file_path else Path(".")
                     self.outputs.append((st, work_env, src_dir))
+                    out.append(ElabStmt(st, work_env))
                     continue
 
                 if isinstance(st, IfStmt):
@@ -1436,31 +1437,17 @@ class Assembler:
             return _s64(end_v - sc.start)
         raise MidwayError("E301", loc, prop)
 
-    # --- Optional --emit-expanded Dump ---
+    # --- --emit-expanded Dump (Valid, @if-free, @tmpl-free Midway Core) ---
 
     def _format_expanded(self) -> str:
-        lines: list[str] = ["// Expanded Midway Core (post Stratum-2 elaboration)"]
-        for mod in self.module_order:
-            lines.append(f"// --- module: {mod.loc.file} ---")
-            self._dump_scope(mod, lines, indent=0)
-        return "\n".join(lines) + "\n"
+        from .pretty import emit_expanded_module
 
-    def _dump_scope(self, sc: Scope, lines: list[str], indent: int) -> None:
-        pad = "  " * indent
-        for es in sc.elab_stmts:
-            st = es.stmt
-            if isinstance(st, ScopeStmt):
-                nm = st.name or ""
-                lines.append(f"{pad}{nm} {{")
-                self._dump_scope(es.env.scope, lines, indent + 1)
-                lines.append(f"{pad}}}")
-            elif isinstance(st, _ExpandedNorvc):
-                lines.append(f"{pad}@norvc {{")
-                for sub in st.items:
-                    lines.append(f"{pad}  {type(sub.stmt).__name__}")
-                lines.append(f"{pad}}}")
-            else:
-                lines.append(f"{pad}{type(st).__name__}")
+        if len(self.module_order) == 1:
+            return emit_expanded_module(self, self.module_order[0])
+        chunks: list[str] = []
+        for mod in self.module_order:
+            chunks.append(f"// --- module: {mod.loc.file} ---\n{emit_expanded_module(self, mod)}")
+        return "\n".join(chunks)
 
 
 @dataclass(frozen=True)

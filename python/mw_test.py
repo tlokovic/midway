@@ -37,6 +37,8 @@ _ERR_RE = re.compile(
     r"^(?P<file>.+?):(?P<line>\d+):\s*error\s*\[(?P<code>E\d{3})\]"
 )
 _CODE_RE = re.compile(r"^E[1-8]\d\d$")
+_FORBIDDEN_EXPANDED_RE = re.compile(r"(?<![A-Za-z0-9_])@(?:if|elif|else|tmpl|inst)\b")
+_STR_OR_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*')
 
 _HARNESS_DIRECTIVES = (
     b"@TEST",
@@ -401,7 +403,15 @@ def _match_err_file(actual_file: str, expected_file: str) -> bool:
     return norm_act == norm_exp or norm_act.endswith("/" + norm_exp)
 
 
-def run_test(tc: TestCase, cmd_override: list[str] | None) -> tuple[bool, str]:
+def _strip_strings_and_comments(text: str) -> str:
+    return _STR_OR_COMMENT_RE.sub("", text)
+
+
+def run_test(
+    tc: TestCase,
+    cmd_override: list[str] | None,
+    check_expanded: bool = True,
+) -> tuple[bool, str]:
     cmd = (
         list(cmd_override)
         if cmd_override is not None
@@ -470,6 +480,53 @@ def run_test(tc: TestCase, cmd_override: list[str] | None) -> tuple[bool, str]:
             actual = out_path.read_bytes()
             if actual != exp.data:
                 return False, format_hex_mismatch(exp, actual)
+
+        # Invariant check: single-file positive tests must round-trip via --emit-expanded
+        if check_expanded and len(tc.files) == 1:
+            exp_proc = subprocess.run(
+                [*cmd, "--emit-expanded", tc.entry],
+                cwd=tmp_path,
+                capture_output=True,
+            )
+            if exp_proc.returncode != 0:
+                emsg = exp_proc.stderr.decode("cp437", errors="replace").strip()
+                return False, f"  --emit-expanded failed (rc={exp_proc.returncode}):\n    {emsg}"
+            exp_src = exp_proc.stdout.decode("cp437", errors="replace")
+            m_bad = _FORBIDDEN_EXPANDED_RE.search(_strip_strings_and_comments(exp_src))
+            if m_bad:
+                return (
+                    False,
+                    f"  --emit-expanded output still contains {m_bad.group(0)!r}",
+                )
+            rt_dir = tmp_path / "__expanded_rt"
+            rt_entry = rt_dir / tc.entry
+            rt_entry.parent.mkdir(parents=True, exist_ok=True)
+            rt_entry.write_bytes(exp_proc.stdout)
+            rt_proc = subprocess.run(
+                [*cmd, tc.entry],
+                cwd=rt_dir,
+                capture_output=True,
+            )
+            if rt_proc.returncode != 0:
+                rmsg = rt_proc.stderr.decode("cp437", errors="replace").strip()
+                return (
+                    False,
+                    f"  --emit-expanded re-assembly failed (rc={rt_proc.returncode}):\n    {rmsg}",
+                )
+            for exp in tc.expect_hex:
+                rt_out = rt_dir / exp.outfile
+                if not rt_out.is_file():
+                    return (
+                        False,
+                        f"  --emit-expanded re-assembly did not create {exp.outfile!r}",
+                    )
+                rt_actual = rt_out.read_bytes()
+                if rt_actual != exp.data:
+                    return (
+                        False,
+                        "  --emit-expanded round-trip byte mismatch:\n"
+                        + format_hex_mismatch(exp, rt_actual),
+                    )
 
         return True, ""
 
@@ -541,19 +598,19 @@ sys.exit(2)
         assert len(cases) == 4, f"expected 4 cases, got {len(cases)}"
         cmd = [sys.executable, str(mock_p)]
 
-        ok0, detail0 = run_test(cases[0], cmd)
+        ok0, detail0 = run_test(cases[0], cmd, check_expanded=False)
         assert ok0, f"pass_multi_file_hex failed: {detail0}"
 
-        ok1, detail1 = run_test(cases[1], cmd)
+        ok1, detail1 = run_test(cases[1], cmd, check_expanded=False)
         assert not ok1, "fail_hex_xor_report unexpectedly passed"
         assert "offset 0x0004" in detail1, detail1
         assert "xor 0x00000003" in detail1, detail1
         assert "version = 1" in detail1, detail1
 
-        ok2, detail2 = run_test(cases[2], cmd)
+        ok2, detail2 = run_test(cases[2], cmd, check_expanded=False)
         assert ok2, f"pass_expected_err failed: {detail2}"
 
-        ok3, detail3 = run_test(cases[3], cmd)
+        ok3, detail3 = run_test(cases[3], cmd, check_expanded=False)
         assert not ok3, "fail_wrong_err_line unexpectedly passed"
         assert "expected E301 at line 99" in detail3, detail3
 
@@ -590,6 +647,11 @@ def main(argv: list[str] | None = None) -> int:
         "--self-test",
         action="store_true",
         help="Run built-in unit self-tests for mw_test.py",
+    )
+    parser.add_argument(
+        "--no-check-expanded",
+        action="store_true",
+        help="Skip --emit-expanded round-trip verification on single-file positive tests",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("files", nargs="*", help=".mwtest files or globs")
@@ -638,7 +700,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"PARSED {path.name}::{tc.name} ({tc.level})")
                 continue
 
-            ok, detail = run_test(tc, cmd_override)
+            ok, detail = run_test(
+                tc, cmd_override, check_expanded=not args.no_check_expanded
+            )
             if ok:
                 passed += 1
                 if args.verbose:
