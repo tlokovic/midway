@@ -39,9 +39,9 @@ identical output (`help midway-plus`). Normative error codes referenced as
     - Identifiers: [A-Za-z_][A-Za-z0-9_]*. Case-sensitive.
     - All Midway Core directives and builtins begin with '@':
         @at       @align    @norvc    @u8       @i8       @u16      @i16
-        @u32      @i32      @text     @incbin   @fill     @const    @place
-        @displace @tmpl     @inst     @if       @elif     @else     @use
-        @crc32    @output   @import   @line     @pc
+        @u32      @i32      @text     @bits     @bits_msb @incbin   @fill
+        @const    @place    @displace @tmpl     @inst     @if       @elif
+        @else     @use      @crc32    @output   @import   @line     @pc
     - Reserved words: lowercase RISC-V mnemonics (including dotted forms
       such as fence.i, c.addi, and lr.w.aqrl, which are lexed as instruction
       mnemonics rather than general identifiers), register names
@@ -64,8 +64,8 @@ identical output (`help midway-plus`). Normative error codes referenced as
       Unterminated or multi-byte is [E102].
     - String literals: double-quoted CP437 byte sequence ("hello\n";
       unterminated is [E101]). Valid in @text "..." (raw bytes with NO
-      automatic NUL terminator), @incbin/@import/@output/@line paths, and
-      @tmpl args.
+      automatic NUL terminator), @bits/@bits_msb "...",
+      @incbin/@import/@output/@line paths, and @tmpl args.
 
 3. SCOPES, NAMESPACES & NAME RESOLUTION
 ---------------------------------------
@@ -208,8 +208,8 @@ identical output (`help midway-plus`). Normative error codes referenced as
       namespace or anchored only
         [name] @at <range> { ... }.
       Layout scopes only (anchored or pending)
-        instructions, labels, @align, @norvc, @u8..@i32, @text, @incbin,
-        @fill, @crc32, @place, @displace.
+        instructions, labels, @align, @norvc, @u8..@i32, @text, @bits,
+        @bits_msb, @incbin, @fill, @crc32, @place, @displace.
 
 4. MULTI-FILE COMPOSITION (@import & @line)
 -------------------------------------------
@@ -493,6 +493,18 @@ identical output (`help midway-plus`). Normative error codes referenced as
     @i32 <expr>[, ...]   4-byte little-endian signed (-2^31..2^31-1; [E609]).
     @text "<str>"        Raw CP437 string bytes (no automatic NUL); accepts a
                          string literal or a @tmpl parameter bound to one.
+    @bits "<pat>"        Visual 1-bpp bitmap bytes, LSB-left within each byte
+                         (char 0 -> bit 0, char 7 -> bit 7; Oasis32 native).
+                         Accepts a string literal or a @tmpl parameter bound
+                         to one. Valid characters are '.' (0), '#' (1), and
+                         space ' ' (ignored visual separator). Groups of 8
+                         bits are emitted left-to-right (byte 0 = first 8
+                         bits, byte 1 = next 8 bits, etc.). Bit count must be
+                         a positive multiple of 8; any other character, 0
+                         bits, or non-multiple of 8 is [E613].
+    @bits_msb "<pat>"    Same as @bits, but MSB-left within each byte
+                         (char 0 -> bit 7, char 7 -> bit 0). Bytes are still
+                         emitted left-to-right.
     @incbin "<path>"     Emit the raw bytes of an external binary file at the
                          current pc (0-byte files are a valid no-op). Accepts
                          a string literal or a @tmpl parameter bound to one.

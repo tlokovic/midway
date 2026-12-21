@@ -1,0 +1,178 @@
+# Midway Core conformance tests: @bits and @bits_msb visual bitmaps
+
+@TEST bits_lsb_basic_and_multibyte
+@LEVEL core
+@FILE main.mw
+img @at 0x1000 {
+    // 8-bit rows (Oasis32 LSB-left: char 0 = bit 0, char 7 = bit 7)
+    @bits "#......."              // 0x01
+    @bits ".......#"              // 0x80
+    @bits "..####.."              // 0b0011_1100 = 0x3C
+    @bits "#.#.#.#."              // 0b0101_0101 = 0x55
+    // 16-bit row with space separator (bytes emitted left-to-right)
+    @bits "#....... .......#"     // 0x01, 0x80 (lhu = 0x8001)
+    // 24-bit row with multiple spaces and leading/trailing spaces
+    @bits " ##.. ....   .... ..##   #### #### "
+    @u32 img::size
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+01                       // "#......."
+80                       // ".......#"
+3C                       // "..####.."
+55                       // "#.#.#.#."
+01 80                    // "#....... .......#"
+03 C0 FF                 // "##......" (0x03), "......##" (0xC0), "########" (0xFF)
+0D 00 00 00              // img::size = 4 + 2 + 3 + 4 = 13 (0x0D)
+@END
+
+@TEST bits_msb_basic_and_multibyte
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    // 8-bit rows (MSB-left: char 0 = bit 7, char 7 = bit 0)
+    @bits_msb "#......."          // 0x80
+    @bits_msb ".......#"          // 0x01
+    @bits_msb "..####.."          // 0x3C
+    @bits_msb "#.#.#.#."          // 0b1010_1010 = 0xAA
+    // 16-bit row: bytes still emitted left-to-right
+    @bits_msb "#....... .......#" // 0x80, 0x01
+    // 24-bit row
+    @bits_msb "##...... ......## ########"
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+80                       // "#......."
+01                       // ".......#"
+3C                       // "..####.."
+AA                       // "#.#.#.#."
+80 01                    // "#....... .......#"
+C0 03 FF                 // "##......" (0xC0), "......##" (0x03), "########" (0xFF)
+@END
+
+@TEST bits_tmpl_if_virtual_and_crc32
+@LEVEL core
+@FILE main.mw
+@tmpl glyph_row(r) {
+    @bits r
+}
+// Unplaced @at ? scope is omitted from layout
+unused @at ? {
+    @bits "bad!"
+}
+// Virtual scope advances pc without emitting bytes
+vbuf @at 0x2000_0000 {
+    @bits "######## ########"
+    after:
+}
+payload @at 0x2001_0000 {
+    @if 0 {
+        @bits "untaken invalid"
+    } @else {
+        @inst glyph_row("#...#...")   // 0x11
+        @bits_msb "#...#..."          // 0x88
+    }
+    @u32 vbuf::after
+    @u32 vbuf::size
+}
+pkg @at 0 {
+    @crc32 body
+    body @displace payload
+}
+@output "out.bin" pkg
+@EXPECT_HEX out.bin
+05 C0 86 DF              // CRC-32 of [11 88 02 00 00 20 02 00 00 00]
+11 88                    // @bits + @bits_msb
+02 00 00 20              // vbuf::after = 0x2000_0002
+02 00 00 00              // vbuf::size = 2
+@END
+
+@TEST bits_err_empty_e613
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    @bits ""
+}
+@output "out.bin" img
+@EXPECT_ERR E613 2
+@END
+
+@TEST bits_err_spaces_only_e613
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    @bits_msb "        "
+}
+@output "out.bin" img
+@EXPECT_ERR E613 2
+@END
+
+@TEST bits_err_not_multiple_of_8_e613
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    @bits "#.#.#.#"
+}
+@output "out.bin" img
+@EXPECT_ERR E613 2
+@END
+
+@TEST bits_err_nine_bits_e613
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    @bits_msb "#########"
+}
+@output "out.bin" img
+@EXPECT_ERR E613 2
+@END
+
+@TEST bits_err_bad_char_digit_e613
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    @bits "01010101"
+}
+@output "out.bin" img
+@EXPECT_ERR E613 2
+@END
+
+@TEST bits_err_bad_char_underscore_e613
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    @bits "####_####"
+}
+@output "out.bin" img
+@EXPECT_ERR E613 2
+@END
+
+@TEST bits_err_bad_char_tab_e613
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    @bits "####\t####"
+}
+@output "out.bin" img
+@EXPECT_ERR E613 2
+@END
+
+@TEST bits_err_namespace_e202
+@LEVEL core
+@FILE main.mw
+@bits "########"
+@EXPECT_ERR E202 1
+@END
+
+@TEST bits_err_non_string_param_e505
+@LEVEL core
+@FILE main.mw
+@tmpl bad(r) {
+    @bits r
+}
+img @at 0 {
+    @inst bad(123)
+}
+@output "out.bin" img
+@EXPECT_ERR E505 5
+@END

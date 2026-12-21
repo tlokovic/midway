@@ -129,14 +129,17 @@ and validated on a small vertical slice of real Oasis32 targets.
     search paths, alignment/sizing, virtual/unresolved scopes, `@crc32` +
     `@displace`, `@tmpl` string arg, and `[E202]`/`[E612]` error cases.
   - Implement `@incbin` in `python/midway_core/` and verify 100% of suites pass.
-- [ ] **Midway Core visual bitmap syntax (Spec, Conformance Tests & Python):**
-  - Spec out a builtin visual bitmap syntax for multiples-of-eight bit values
-    (e.g. `#...#..` style) in `helpfiles/midway-core.txt` (and
-    `helpfiles/midway-errors.txt` / `errors.txt` if needed), covering bit
-    order (LSB-left vs MSB-left), valid characters, width rules, and usage
-    context (literal vs directive).
-  - Add `.mwtest` conformance tests covering valid widths, bit ordering, and
-    malformed-bitmap errors.
+- [x] **Midway Core visual bitmap syntax (Spec, Conformance Tests & Python):**
+  - Spec out `@bits "<pattern>"` (LSB-left within each byte, Oasis32 native)
+    and `@bits_msb "<pattern>"` (MSB-left within each byte), both emitting
+    bytes left-to-right, strictly `.` (0) and `#` (1) with space `' '` as the
+    only ignored visual separator, positive multiple of 8 bits, layout scopes
+    only (`@if`/`@tmpl` allowed), and dedicated `[E613]` in
+    `helpfiles/midway-core.txt`, `helpfiles/midway-errors.txt`, and
+    `errors.txt`.
+  - Add `.mwtest` conformance tests (`tests/bits.mwtest`) covering 8/16/24-bit
+    rows, space separators, LSB vs MSB bit order, `@tmpl`/`@if`, virtual/
+    unresolved scopes, `@crc32`/`@displace`, and `[E613]`/`[E202]`/`[E505]`.
   - Implement in `python/midway_core/` and verify 100% of suites pass.
 - [ ] **Build plumbing (`--depfile`, `oasis32_add_midway_bios`, `oasis32_bios_norelax`):**
   - Add `--depfile <out.d>` to `mw_core.py` (recording transitive `@import`

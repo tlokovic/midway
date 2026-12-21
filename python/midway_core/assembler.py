@@ -13,6 +13,7 @@ from .lexer import tokenize
 from .parser import (
     AlignStmt,
     BinaryExpr,
+    BitsStmt,
     ConstStmt,
     Crc32Stmt,
     DataStmt,
@@ -693,6 +694,7 @@ class Assembler:
                         AlignStmt,
                         DataStmt,
                         TextStmt,
+                        BitsStmt,
                         IncbinStmt,
                         FillStmt,
                         Crc32Stmt,
@@ -935,6 +937,14 @@ class Assembler:
                 self._check_overflow(scope, st.loc)
                 continue
 
+            if isinstance(st, BitsStmt):
+                raw = self._eval_str(st.expr, env, st.loc, directive=st.directive)
+                encoded = self._encode_bits(raw, msb=(st.directive == "@bits_msb"), loc=st.loc)
+                scope.layout_items.append(LayoutItem("text", scope.pc, len(encoded), st.loc, encoded))
+                scope.pc += len(encoded)
+                self._check_overflow(scope, st.loc)
+                continue
+
             if isinstance(st, IncbinStmt):
                 raw_path_bytes = self._eval_str(st.expr, env, st.loc, directive="@incbin")
                 raw_path = raw_path_bytes.decode("cp437")
@@ -1127,6 +1137,33 @@ class Assembler:
             buf[patch_off : patch_off + 4] = (crc_val & 0xFFFFFFFF).to_bytes(4, "little")
 
         return buf
+
+    def _encode_bits(self, raw: bytes, msb: bool, loc: SourceLoc) -> bytes:
+        bits: list[int] = []
+        for b in raw:
+            if b == 0x20:  # ' ' visual separator
+                continue
+            if b == 0x2E:  # '.'
+                bits.append(0)
+            elif b == 0x23:  # '#'
+                bits.append(1)
+            else:
+                raise MidwayError("E613", loc, f"invalid bitmap character 0x{b:02X}")
+        if not bits or (len(bits) % 8) != 0:
+            raise MidwayError("E613", loc, f"bitmap length {len(bits)} is not a positive multiple of 8")
+        out = bytearray()
+        for off in range(0, len(bits), 8):
+            val = 0
+            if msb:
+                for i in range(8):
+                    if bits[off + i]:
+                        val |= 1 << (7 - i)
+            else:
+                for i in range(8):
+                    if bits[off + i]:
+                        val |= 1 << i
+            out.append(val)
+        return bytes(out)
 
     def _encode_data(self, st: DataStmt, env: LexicalEnv, pc: int) -> bytes:
         out = bytearray()

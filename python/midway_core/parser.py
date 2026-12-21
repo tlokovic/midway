@@ -181,6 +181,13 @@ class TextStmt(Stmt):
 
 
 @dataclass(frozen=True)
+class BitsStmt(Stmt):
+    directive: str  # @bits or @bits_msb
+    expr: Expr  # StrLit or PathExpr (tmpl param)
+    loc: SourceLoc
+
+
+@dataclass(frozen=True)
 class IncbinStmt(Stmt):
     expr: Expr  # StrLit or PathExpr (tmpl param)
     loc: SourceLoc
@@ -385,6 +392,11 @@ class Parser:
                 expr = self.parse_expr()
                 self.expect_stmt_end()
                 return TextStmt(expr, tok.loc)
+            if d in ("@bits", "@bits_msb"):
+                self.advance()
+                expr = self.parse_expr()
+                self.expect_stmt_end()
+                return BitsStmt(d, expr, tok.loc)
             if d == "@incbin":
                 self.advance()
                 expr = self.parse_expr()

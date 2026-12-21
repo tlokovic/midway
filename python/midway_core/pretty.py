@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from .parser import (
     AlignStmt,
     BinaryExpr,
+    BitsStmt,
     ConstStmt,
     Crc32Stmt,
     DataStmt,
@@ -213,6 +214,8 @@ def emit_expanded_module(asm: Assembler, mod: Scope) -> str:
                 lines.append(f"{pad}{st.directive} {vals}")
             elif isinstance(st, TextStmt):
                 lines.append(f"{pad}@text {format_expr(st.expr, env)}")
+            elif isinstance(st, BitsStmt):
+                lines.append(f"{pad}{st.directive} {format_expr(st.expr, env)}")
             elif isinstance(st, IncbinStmt):
                 lines.append(f"{pad}@incbin {format_expr(st.expr, env)}")
             elif isinstance(st, FillStmt):

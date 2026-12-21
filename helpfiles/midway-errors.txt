@@ -75,6 +75,7 @@ MIDWAY CORE: E6xx EXPRESSIONS, RV32 INSTRUCTIONS, DATA & @crc32
   E610  @crc32 target scope is not emitted in the same @output file
   E611  Self-referential or nested @crc32 is not allowed
   E612  Included binary file (@incbin) not found or unreadable
+  E613  Invalid @bits/@bits_msb bitmap string (bad char or length)
 
 MIDWAY PLUS: E7xx TYPES, @struct, @type, @static & TYPED @const
 ---------------------------------------------------------------
