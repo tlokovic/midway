@@ -1,14 +1,15 @@
 """Minimal, headless pure-Python RV32IMC CPU runner for Midway conformance tests.
 
 Strictly for executing portable `@LEVEL plus` (and `@LEVEL core`) compiler tests:
-  - Flat zero-initialized RAM window `[load_addr, load_addr + ram_size)`
-  - 16-byte-aligned `sp` at top of RAM, `ra = 0xFFFF_FFF0` return sentinel
+  - Flat zero-initialized RAM window `[load_addr, load_addr + ram_size)` (64 KB default)
+  - Top 4 KB (`[load_addr + ram_size - 0x1000, load_addr + ram_size)`) is a
+    zero-initialized output capture buffer: `{ len: u32, data: [u8; 4092] }`.
+  - 16-byte-aligned `sp` starts just below the capture buffer; `ra = 0xFFFF_FFF0`
+    return sentinel.
   - Enforces 16-byte `sp` alignment on calls (`jal`/`jalr` with `rd == ra`),
     `sp == initial_sp` and `s0-s11`/`gp`/`tp` callee-saved sentinels on return,
     unaligned/OOB memory & fetch traps, illegal opcodes, and step limit.
-  - Two minimal output `ecall`s matching Oasis32 ABI (zero hardware emulation):
-      * a7 = 0x0110 (DOS_CONSOLE_PUTS): a0 = NUL-terminated string ptr -> a0 = 0
-      * a7 = 0x0081 (TEXT_PUTC):        a0 = byte (low 8 bits)         -> a0 = 0
+  - Zero `ecall` / Oasis32 hardware / BIOS / DOS emulation.
 """
 
 from __future__ import annotations
@@ -17,10 +18,9 @@ from dataclasses import dataclass
 
 RET_SENTINEL = 0xFFFF_FFF0
 DEFAULT_RAM_SIZE = 0x10000  # 64 KB
+OUT_BUF_SIZE = 0x1000       # Top 4 KB: { len: u32, data: [u8; 4092] }
+OUT_BUF_MAX_LEN = OUT_BUF_SIZE - 4
 DEFAULT_MAX_STEPS = 1_000_000
-
-SVC_TEXT_PUTC = 0x0081
-SVC_DOS_CONSOLE_PUTS = 0x0110
 
 _CALLEE_SAVED = (
     (3, "gp"),
@@ -88,9 +88,10 @@ def run_rv32(
     mem = bytearray(min_ram)
     mem[: len(image)] = image
     ram_end = load_addr + min_ram
+    out_buf_addr = ram_end - OUT_BUF_SIZE
 
     regs = [0] * 32
-    initial_sp = ram_end & ~0xF
+    initial_sp = out_buf_addr & ~0xF
     regs[1] = RET_SENTINEL  # ra
     regs[2] = initial_sp    # sp
     sentinels: dict[int, int] = {}
@@ -99,7 +100,6 @@ def run_rv32(
         regs[idx] = val
         sentinels[idx] = val
 
-    stdout = bytearray()
     pc = entry
     steps = 0
 
@@ -544,24 +544,7 @@ def run_rv32(
 
         elif opcode == 0x73:  # SYSTEM
             if insn == 0x00000073:  # ecall
-                svc = regs[17]  # a7
-                if svc == SVC_TEXT_PUTC:
-                    stdout.append(regs[10] & 0xFF)
-                    regs[10] = 0
-                elif svc == SVC_DOS_CONSOLE_PUTS:
-                    ptr = regs[10]
-                    count = 0
-                    while True:
-                        if count >= min_ram:
-                            raise SimTrap(f"unterminated string in DOS_CONSOLE_PUTS at pc=0x{pc:08X}")
-                        ch = read_u8(_u32(ptr + count), pc)
-                        if ch == 0:
-                            break
-                        stdout.append(ch)
-                        count += 1
-                    regs[10] = 0
-                else:
-                    raise SimTrap(f"unsupported ecall a7=0x{svc:X} at pc=0x{pc:08X}")
+                raise SimTrap(f"unsupported ecall a7=0x{regs[17]:X} at pc=0x{pc:08X}")
             elif insn == 0x00100073:  # ebreak
                 raise SimTrap(f"ebreak at pc=0x{pc:08X}")
             else:
@@ -585,9 +568,17 @@ def run_rv32(
                 f"expected 0x{sentinels[idx]:08X}, got 0x{regs[idx]:08X}"
             )
 
+    out_len = read_u32(out_buf_addr, RET_SENTINEL)
+    if out_len > OUT_BUF_MAX_LEN:
+        raise SimTrap(
+            f"output capture buffer length {out_len} exceeds max {OUT_BUF_MAX_LEN}"
+        )
+    out_off = out_buf_addr - load_addr
+    stdout = bytes(mem[out_off + 4 : out_off + 4 + out_len])
+
     return SimResult(
         ret_u32=regs[10],
         ret_i32=_s32(regs[10]),
-        stdout=bytes(stdout),
+        stdout=stdout,
         steps=steps,
     )

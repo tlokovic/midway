@@ -327,10 +327,19 @@ app @at 0x2006_0000 {
 @EXPECT_RET 204
 @END
 
-@TEST fn_strings_ecall_sizeof_and_layout_const
+@TEST fn_strings_outbuf_sizeof_and_layout_const
 @LEVEL plus
 @FILE main.mw
 @const APP_SZ = app::size
+
+@struct OutBuf {
+    len: u32,
+    data: [u8; 4092],
+}
+
+out_region @at 0x2006_F000 {
+    @static out: OutBuf
+}
 
 app @at 0x2006_0000 {
     @fn main() -> i32 {
@@ -348,16 +357,18 @@ app @at 0x2006_0000 {
         return bitcast(i32, buf_bytes);
     }
 
-    @asm_fn puts(s: *u8) -> i32 {
-        li a7, 0x0110
-        ecall
-        ret
+    @fn putc(ch: u8) {
+        let n: u32 = out_region::out.len;
+        out_region::out.data[n] = ch;
+        out_region::out.len = n + 1;
     }
 
-    @asm_fn putc(ch: u8) -> i32 {
-        li a7, 0x0081
-        ecall
-        ret
+    @fn puts(s: *u8) {
+        let p: *u8 = s;
+        while *p != 0 {
+            putc(*p);
+            p += 1;
+        }
     }
 }
 @output "out.bin" app

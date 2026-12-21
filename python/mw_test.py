@@ -809,7 +809,7 @@ sys.exit(2)
 
         # Verify headless RV32IMC simulator & @RUN / @EXPECT_RET / @EXPECT_OUT
         sim_mwtest = """\
-@TEST sim_rv32im_and_ecall
+@TEST sim_rv32im_and_outbuf
 @LEVEL core
 @FILE main.mw
 app @at 0x2006_0000 {
@@ -874,16 +874,20 @@ app @at 0x2006_0000 {
         fence
         fence.i
 
-        // Output ecalls: DOS_CONSOLE_PUTS (0x0110) + TEXT_PUTC (0x81)
-        la a0, msg
-        li a7, 0x0110
-        ecall
-        li a0, '!'
-        li a7, 0x0081
-        ecall
-        li a0, '\\n'
-        li a7, 0x0081
-        ecall
+        // Write "hello!\\n" to output capture buffer at 0x2006_F000
+        la t0, msg
+        li t1, 0x2006_F000
+        lw t2, 0(t1)
+    copy_loop:
+        lbu t3, 0(t0)
+        beqz t3, copy_done
+        add t4, t1, t2
+        sb t3, 4(t4)
+        addi t2, t2, 1
+        addi t0, t0, 1
+        j copy_loop
+    copy_done:
+        sw t2, 0(t1)
 
         mv a0, s0               // 244
         lw s0, 8(sp)
@@ -897,7 +901,7 @@ app @at 0x2006_0000 {
         addi sp, sp, 16
         ret
     msg:
-        @text "hello\\0"
+        @text "hello!\\n\\0"
 }
 bss @at app::end {
     @align 4

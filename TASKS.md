@@ -200,19 +200,19 @@ compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
     `@EXPECT_RET <i32_or_u32>`, and optional `@EXPECT_OUT` (combinable with
     `@EXPECT_HEX`).
   - Implement minimal pure-Python `RV32IMC` (+ `fence`/`fence.i` no-ops) CPU
-    runner (`python/rv32_sim.py`, **zero Oasis32 hardware/BIOS/DOS emulation**):
+    runner (`python/rv32_sim.py`, **zero `ecall` / Oasis32 hardware/BIOS/DOS
+    emulation**):
     - Flat 64 KB zero-initialized RAM `[load_addr, load_addr + 0x10000)`
-      (auto-expanded if image > 32 KB), `sp = load_addr + ram_size`,
-      `ra = 0xFFFF_FFF0` return sentinel.
-    - Minimal output `ecall`s matching Oasis32 ABI: `0x0110` (`DOS_CONSOLE_PUTS`,
-      `a0 = cstr -> 0`) and `0x81` (`TEXT_PUTC`, `a0 = byte -> 0`).
+      (auto-expanded if image > 32 KB), top 4 KB (`load_addr + 0xF000`)
+      reserved as output capture buffer `{ len: u32, data: [u8; 4092] }`,
+      `sp` initialized just below it, `ra = 0xFFFF_FFF0` return sentinel.
     - Strict ABI & safety traps: 16-byte `sp` alignment on `jal`/`jalr` calls
       (`rd == ra`), `sp == initial_sp` and `s0–s11`/`gp`/`tp` callee-saved
       sentinels on return, unaligned/OOB memory & fetch traps, unknown opcodes,
       and instruction step limit (`1_000_000`).
   - Add thorough self-tests assembling real `RV32IMC` binaries via `mw_core.py`
     (verifying RV32I/M/C semantics, div-by-zero / `INT32_MIN / -1`, output
-    `ecall`s, and every ABI/memory trap).
+    capture buffer, and every ABI/memory trap).
 - [x] **Midway Plus conformance suites (`tests/`):**
   - Author `tests/types.mwtest`, `tests/structs.mwtest`, `tests/fn.mwtest`,
     and `tests/plus_errors.mwtest` (covering `E7xx–E8xx`, `@sizeof`/`@alignof`

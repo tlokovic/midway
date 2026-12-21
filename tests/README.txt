@@ -23,7 +23,7 @@ lines. Lines starting with '#' outside a FILE/EXPECT body are comments.
   @RUN <outfile> <load_addr> [<entry_addr>]
   @EXPECT_RET <i32_or_u32>
   @EXPECT_OUT
-  ... optional expected stdout text (from ecall 0x0110 / 0x81) ...
+  ... optional expected stdout text (from output capture buffer) ...
   @EXPECT_ERR <E###> <line> [<file>]
   @END
 
@@ -43,9 +43,10 @@ RULES
     0x2006_0000 recommended for Stage 3 Oasis32 TPA portability) together
     with @EXPECT_RET <val> and/or @EXPECT_OUT. The minimal headless runner
     provides 64 KB zero-initialized flat RAM at [load_addr, load_addr+64K),
-    16-byte-aligned sp at RAM top, callee-saved sentinel checks, unaligned/
-    OOB traps, and two output ecalls matching Oasis32 ABI: a7=0x0110
-    (DOS_CONSOLE_PUTS, a0=cstr -> 0) and a7=0x81 (TEXT_PUTC, a0=byte -> 0).
+    reserves the top 4 KB (load_addr+0xF000) as a zero-initialized output
+    capture buffer { len: u32, data: [u8; 4092] }, places 16-byte-aligned
+    sp just below it, and checks callee-saved sentinels and unaligned/OOB
+    traps (with zero ecall or hardware emulation).
   - Negative tests have @EXPECT_ERR <E###> <line> (plus optional <file>
     for multi-file tests), asserting the normative error code and logical
     line number (honoring @line).
