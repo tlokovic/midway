@@ -229,7 +229,7 @@ compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
     `@line` tags and `--emit-core` chaining to `mw_core` (zero layout passes).
   - Verify 100% of Midway Core tests (119/119) + `tests/types.mwtest` +
     outer `tests/structs.mwtest` & `tests/plus_errors.mwtest` cases.
-- [ ] **Python Midway Plus inner `@fn` front-end & `-O0` codegen (`python/midway_plus/`):**
+- [x] **Python Midway Plus inner `@fn` front-end & `-O0` codegen (`python/midway_plus/`):**
   - Implement inner `@fn` lexer/parser, full type-checker (`E701–E713`,
     `E801–E812`, definite return, narrow-width & pointer rules), and
     dead-simple `-O0` static-frame codegen (no mid-function `sp` movement,

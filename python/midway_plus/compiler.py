@@ -1894,4 +1894,6 @@ class PlusCompiler:
         add_line: Any,
         emit_line_tag: Any,
     ) -> None:
-        raise MidwayError("E200", sym.loc, "@fn codegen is not yet implemented (next milestone)")
+        from .fn_codegen import lower_fn_o0
+
+        lower_fn_o0(self, sym, pad, multi, add_line, emit_line_tag)
