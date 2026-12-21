@@ -132,6 +132,11 @@ and validated on a small vertical slice of real Oasis32 targets.
     `-march=rv32ima_zifencei -Wl,--no-relax` (matching section order), proving
     both the manual port and `mw_core` without distorting Midway Core to mimic
     GNU RVC/linker relaxation.
+    - *Breadcrumbs:* Under `--no-relax`, `gas` pads `.balign` inside `.text`
+      with `nop` (`13 00 00 00`) whereas Midway `@align` zero-pads (`00 00 00 00`)
+      — watch section boundaries when diffing. Also check on turn 1 whether
+      `internal/bios/` uses any custom Hazard3 opcodes beyond `RV32IMAC_Zifencei`
+      + `Xh3irq` CSRs (`IMAGE_DEF` boot blocks are just raw `@u32` words).
   - Flash `bios_mw.uf2` to real Oasis32 hardware and verify full boot, DVI/HSTX
     video, keyboard/mouse, serial OAXF, and SD/DOS boot. *(DOS utilities,
     libraries, and demos wait for Stage 2 so they are ported once directly into

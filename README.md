@@ -34,7 +34,7 @@ Oasis32-specific documentation lives in [`oasis32/helpfiles/`](oasis32/helpfiles
 ## Repository Layout
 
 - `helpfiles/` — Portable Midway language specification (7-bit ASCII, `<= 80` cols)
-- `docs/` — Non-normative implementation architecture notes and planning supplements (`docs/Architecture.md`, `docs/DesignRationale.md`)
+- `docs/` — Non-normative implementation architecture notes and guides (`docs/Architecture.md`, `docs/DesignRationale.md`, `docs/GasToMidway.md`)
 - `errors.txt` — Shared non-normative error message catalog (`E1xx–E8xx`), installed at `/lib/midway/errors.txt` on Oasis32
 - `tests/` — Shared data-driven `.mwtest` conformance test suites (`tests/README.txt` defines the format)
 - `python/` — Reference Python implementation (Midway Core + Midway Plus), `gas`-backed ISA vector generator, and `.mwtest` test driver
