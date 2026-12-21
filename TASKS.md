@@ -259,6 +259,71 @@ compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
 
 ---
 
+## STAGE2_5_OASIS32_PORT: Oasis32 System Port & Real-World Validation
+
+Road-test Midway Plus across the real Oasis32 codebase (BIOS, libraries,
+`test_suite`, 64 KB resident DOS, DOS tools, and `itty`) before writing the
+native Oasis32 compiler in Stage 3. This validates language ergonomics,
+`--opt size` vs. `--opt basic` code density against DOS's 64 KB RAM budget,
+and real hardware behavior before freezing the spec for self-hosting.
+
+**Dual-target testing discipline (Host `rv32_sim` + Hardware `test_suite`):**
+- Pure memory/logic modules and their unit tests live in hardware-free `@at ?`
+  `.mw` modules that are `@place`d into **both** a host `rv32_sim` harness
+  (enforcing 16-byte `sp`, callee-saved sentinels, unaligned/OOB traps, and
+  `--opt size` vs. `--opt basic` equivalence) **and** the deployed
+  `disks/test_suite` hardware boot image.
+- **Design first, test to verify:** Treat host execution as a fast regression
+  and ABI gate, never as a substitute for upfront design or root-cause
+  analysis. On any failure, inspect the root cause (e.g. `--emit-core` /
+  invariants) before editing; real hardware `test_suite` remains the final
+  sign-off gate.
+
+### Tasks
+- [ ] **Coexistence & target naming conventions (before bulk porting):**
+  - Settle on a clean, consistent naming scheme for coexisting `gas`/`ld` and
+    Midway CMake targets (e.g. `mw_` prefix so Midway targets group cleanly
+    apart from legacy targets in CMake and `oasis_term`, reconciling existing
+    `_mw` targets like `bios_mw`), plus the organizing principle for keeping
+    libs, tests, tools, DOS, and BIOS coexisting cleanly until `gas`/`ld`
+    retirement.
+  - Design and scaffold the parallel Midway `disks/test_suite` boot-image
+    variant (alongside the host `rv32_sim` runner hook) so migrated Tier-1 /
+    DOS / hardware tests can be added incrementally without disturbing the
+    existing `gas`/`ld` `test_suite`.
+- [ ] **Modernize Oasis32 BIOS (`internal/bios/`) with Midway-isms:**
+  - Remove the temporary `oasis32_bios_norelax` target (and `NO_RELAX` option
+    in `Oasis32/cmake/oasis32.cmake`) once bit-comparison is no longer needed.
+  - Modernize `bios_mw`: colocate module rodata with code, wrap routines in
+    per-function `{ ... }` scopes, reference virtual `dpram`/`scratch9` labels
+    directly, and migrate high-level BIOS modules (`bootloader`, `oaxf_rx`,
+    `main`, `input`, `sd`, `sd_csd`, `text`) to Midway Plus `@fn` while
+    keeping `boot`, `abi_dispatch`, and Core 1 `video` hot loops in
+    Core/`@asm_fn`.
+  - Verify full BIOS boot, video, keyboard/mouse, serial OAXF, and SD on
+    real Oasis32 hardware.
+- [ ] **Port Oasis32 libraries & Tier-1 / DOS unit tests (dual-target host + hardware):**
+  - Establish the shared `@at ?` dual-target test pattern so pure logic tests
+    run both host-side via `rv32_sim.py` (under `--opt size` and `--opt basic`)
+    and on hardware in the deployed `disks/test_suite` boot image.
+  - Port Oasis32 `lib/` modules and Tier-1 / DOS logic tests to Midway.
+- [ ] **Port Oasis32 DOS kernel (`disks/dos/`) to Midway:**
+  - Port resident DOS to Midway Plus + Core, verifying full functionality on
+    hardware and measuring resident RAM size under both `--opt size` and
+    `--opt basic` against the 64 KB resident budget.
+- [ ] **Port DOS tools (`disks/dos/install/`, `/dos/bin/*`) to Midway:**
+  - Port DOS-installed utilities to Midway Plus using strictly the public BIOS
+    and DOS ABIs (`include/midway/`).
+- [ ] **Port `itty` (`itty/oasis32/`) to Midway:**
+  - Port the Oasis32 `itty` implementation to Midway Plus and confirm 100%
+    compliance against `itty/itty_tests.txt` on hardware (and host-side for
+    pure logic tests).
+- [ ] **Retire `gas`/`ld` toolchain (once soaked; independent of Stage 3):**
+  - After BIOS, DOS, tools, `test_suite`, and `itty` have soaked on hardware,
+    remove legacy `.S`/`.ld.S` sources and `gas`/`ld` CMake build plumbing.
+
+---
+
 ## STAGE3_OASIS32: Native Oasis32 Compiler & Self-Hosting (`oasis32/`)
 
 Write the native Oasis32 Midway Core assembler (`mwa`) and Midway Plus
@@ -301,14 +366,3 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     arguments remain unambiguous).
   - Decide whether a NUL-terminated Core string directive (e.g. `@cstr`) is
     worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
-- [ ] **Post-interregnum BIOS cleanups (when ready):**
-  - Remove the temporary `oasis32_bios_norelax` target in
-    `Oasis32/internal/bios/CMakeLists.txt` (and `NO_RELAX` option in
-    `cmake/oasis32.cmake`) once bit-comparison is no longer needed.
-  - Optional BIOS `.mw` modernization (now that exact GAS section ordering is
-    no longer required): colocate module rodata with code, wrap routines in
-    per-function `{ ... }` scopes, reference virtual `dpram`/`scratch9`
-    labels directly, and (after Stage 2) migrate high-level BIOS modules
-    (`bootloader`, `oaxf_rx`, `main`, `input`, `sd`, `sd_csd`, `text`) to
-    `@fn` while keeping `boot`, `abi_dispatch`, and Core 1 `video` hot loops
-    in Core/`@asm_fn`.
