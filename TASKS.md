@@ -98,7 +98,7 @@ and validated on a small vertical slice of real Oasis32 targets.
   - `RV32IMAC_Zifencei` encoder, `@norvc` guardrail, `@output` emission,
     `@crc32` back-patching, and `errors.txt` diagnostic formatting.
   - Pass 100% of Midway Core `.mwtest` suites.
-- [ ] **Oasis32 vertical-slice validation:**
+- [x] **Oasis32 vertical-slice validation:**
   - **Repo & coexistence conventions (settled):**
     - Layered sibling-repo DAG (no circular build dependency): `midway/python/`
       is a standalone host build tool (zero Oasis32 deps); `Oasis32` locates
@@ -170,3 +170,28 @@ and self-host on Oasis32.
     `mwa` via `/tmp/cmdqueue` so each stage gets the full 392 KB TPA.
   - Verify Midway Plus `.mwtest` suites and self-host (`mwc` compiling itself
     on Oasis32 with bit-for-bit identical output).
+
+---
+
+## POLISH: Tooling, Build Ergonomics & Spec Follow-Ups
+
+Items surfaced while road-testing Midway Core on real Oasis32 targets:
+
+- [ ] **Ninja `DEPFILE` support (`--depfile <out.d>`):** Emit a Makefile-style
+  dependency file listing all transitively `@import`ed `.mw` files from
+  `mw_core.py` / `mw_plus.py` and wire `DEPFILE` into
+  `Oasis32/cmake/midway.cmake` so manual `DEPENDS` lists are unnecessary.
+- [ ] **Layout map & size report (`--map` / `--size`):** Emit scope addresses,
+  byte sizes, and RAM slack summary from `mw_core.py` (bringing build-report
+  parity with `gas`/`ld`'s `.map` and `.size.txt`).
+- [ ] **Monotonic shrinking & RVC compression (when chasing 64 KB DOS budget):**
+  Add monotonic shrinking for forward `li` in Pass C1 across Python and
+  Oasis32; evaluate whether opt-in RVC auto-compression is also worthwhile for
+  hand-written Core assembly (beyond `@fn` codegen's direct `c.*` emission).
+- [ ] **Spec ergonomics follow-ups (evaluate during Stage 2):**
+  - Decide whether RV32 mnemonics (`sub`, `sh`, `or`, `and`, etc.) need to be
+    globally reserved in outer declaration positions, or only registers/CSRs
+    (registers must stay reserved so `@tmpl` register arguments remain
+    unambiguous).
+  - Decide whether a NUL-terminated Core string directive (e.g. `@cstr`) is
+    worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
