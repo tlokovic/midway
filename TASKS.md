@@ -1,0 +1,131 @@
+# Midway In-Flight Task Tracking
+
+This document tracks ongoing and upcoming implementation tasks, bugs, and
+cleanups for `midway` (the shared specification, conformance tests, Python
+reference implementation, and native Oasis32 implementation).
+
+Our guiding priorities for the Oasis32 target are Reliability/Testability
+first, RAM code size a close second, runtime speed third, and code reuse a
+distant fourth.
+
+**Completed-item hygiene:** Keep `[x]` items only while actively working on
+related subsystems or when they provide useful ramp-up context for upcoming
+tasks. Prune them once they stop adding orientation value.
+
+*(For the repository overview and spec links, see `README.md`; for the
+authoritative v0.4 design draft prior to porting into `helpfiles/`, see
+`../Oasis32/docs/future/MidwaySpec.md` and `../Oasis32/docs/future/Midway.md`.)*
+
+### Conventions
+- **80-column pure 7-bit ASCII text docs:** All `.txt` files under
+  `helpfiles/`, `oasis32/helpfiles/`, `tests/README.txt`, and `errors.txt`
+  must be pure 7-bit ASCII, hard-wrapped to `<= 80` columns (78 preferred for
+  prose), for direct on-system hosting under Oasis32 DOS.
+- **Normative error codes, non-normative wording:** Conformance tests assert
+  `(error_code, line_number)` rather than English message prose. Shared
+  message text lives in `errors.txt` (installed at `/lib/midway/errors.txt`
+  on Oasis32 and loaded only on error).
+- **Normative Lowerability Invariant:** Every valid Midway Plus program must
+  type-check and lower to valid Midway Core (`.core.mw`) without running any
+  layout passes. Both Python and Oasis32 implementations use the two-stage
+  pipeline (`Plus -> .core.mw -> Core -> binary`).
+- **Standard workflow:** Align on spec in `helpfiles/` -> data-driven
+  conformance tests in `tests/*.mwtest` -> Python reference implementation in
+  `python/` -> Oasis32 native implementation in `oasis32/` + hardware
+  verification.
+
+---
+
+## BUGS: Known & Latent Bugs
+
+*(None currently.)*
+
+---
+
+## STAGE1_CORE: Midway Core (Spec, Conformance Tests, Python Reference & Vertical Slice)
+
+Deliver a complete, conformant **Midway Core** assembler in Python verified
+against a portable `.mwtest` compliance suite (with `gas`-baked ISA vectors)
+and validated on a small vertical slice of real Oasis32 targets.
+
+### Tasks
+- [ ] **Port spec into 80-column ASCII `helpfiles/`:** Flesh out
+  `helpfiles/midway-core.txt` (and `helpfiles/midway-plus.txt`) from
+  `Oasis32/docs/future/MidwaySpec.md` v0.4 so `midway/helpfiles/` is the
+  single authoritative specification.
+- [ ] **Data-driven `.mwtest` harness & `gas` ISA oracle (`python/mw_test.py`, `python/gen_isa_vectors.py`, `tests/`):**
+  - Implement `python/mw_test.py` supporting multi-file virtual inputs,
+    `EXPECT_HEX` blocks with `//` comments (with rich offset + word/XOR diff
+    + comment-line reporting on failure), and `EXPECT_ERR <E###> <line>`.
+  - Write host-only `python/gen_isa_vectors.py` using `riscv32-unknown-elf-as`
+    to bake `tests/isa.mwtest` (all `RV32IMAC_Zifencei` instructions, CSRs,
+    `Xh3irq`, boundary immediates, scrambled `c.*` encodings, and pseudos).
+  - Author portable Midway Core conformance suites: `tests/scopes.mwtest`,
+    `tests/layout.mwtest`, `tests/templates.mwtest`, `tests/modules.mwtest`,
+    and `tests/core_errors.mwtest` (covering `E1xx–E6xx`).
+- [ ] **Python Midway Core implementation (`python/`):**
+  - Lexer (CP437, `@` directives, literals, `_` separators, escapes, `@line`).
+  - Stratum-1 static indexer (`@import` with cyclic deduplication, `@use`,
+    pure `@const` with 64-bit arithmetic/comparisons/ternary, `@tmpl`).
+  - Stratum-2 elaborator (`@if`/`@elif`/`@else`, recursive `@inst` with
+    tail-call reuse and depth/step limits, `--emit-expanded` dump).
+  - Layout & sizing engine (`namespace`/`anchored`/`pending`, `resolved`/
+    `unresolved`, `@at` ranges, `@place`, path-offset `@displace`, `@align`,
+    `@fill`, `@crc32` reservation).
+  - `RV32IMAC_Zifencei` encoder, `@norvc` guardrail, `@output` emission,
+    `@crc32` back-patching, and `errors.txt` diagnostic formatting.
+  - Pass 100% of Midway Core `.mwtest` suites.
+- [ ] **Oasis32 vertical-slice validation:**
+  - Author reusable Oasis32 Core modules (`oaex.mw`, `oa32.mw`, `bios.mw`,
+    `dos.mw`) and port 2–3 real targets (one tiny DOS exe such as `echo`/`cat`,
+    one pure library + unit test such as `lib/rand`, and one `.oasis32-boot`
+    target) wired through CMake, verifying binaries on real Oasis32 hardware.
+
+---
+
+## STAGE2_PLUS: Midway Plus (Types, `@fn`, Lowering to Core & Compact Codegen)
+
+Deliver a complete, conformant **Midway Plus** front-end in Python that lowers
+`.mw` to `.core.mw` (with `@line` tags and `--emit-core`) and generates
+compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
+
+### Tasks
+- [ ] **Midway Plus conformance suites (`tests/`):**
+  - Author `tests/types.mwtest`, `tests/structs.mwtest`, `tests/fn.mwtest`,
+    and `tests/plus_errors.mwtest` (covering `E7xx–E8xx`, `@sizeof`/`@alignof`
+    tier rules, ILP32 calling convention, and RV32 narrow-width arithmetic).
+- [ ] **Python Midway Plus front-end (`python/`):**
+  - Lower `@type`, `@struct`, `@static`, typed `@const`, `@asm_fn`, and `@fn`
+    to pure Midway Core (`.core.mw`) with `@line` tags and `--emit-core`,
+    running zero layout passes (Normative Lowerability Invariant).
+  - Verify against Midway Plus conformance tests (assemble with Core + run
+    on RV32 simulator/Oasis32 hardware).
+- [ ] **Compact codegen optimizations (target ~1.05x–1.20x hand-written `RV32IMAC`):**
+  - Register-pinned scalar locals (`a0–a7`/`t0–t6` zero-frame leaf `@fn`s;
+    `s0–s11` non-leaf `@fn`s) + `t0–t6` expression register stack.
+  - Direct `RV32C` (`c.*`) emission from `@fn` codegen (prioritizing
+    `s0–s1`/`a0–a5` prime registers; honoring `@norvc`).
+  - Immediate, struct/array offset, compare-branch, and narrow-store folding.
+  - Shared save/restore prologue stubs (`-msave-restore` style).
+  - Cross-function string deduplication + 2-instruction peephole pass.
+
+---
+
+## STAGE3_OASIS32: Native Oasis32 Compiler & Self-Hosting (`oasis32/`)
+
+Write the native Oasis32 Midway Core assembler (`mwa`) and Midway Plus
+front-end (`mwc`) in Midway itself, cross-compile via Python Midway, deploy
+with `/lib/midway/errors.txt`, pass the shared `.mwtest` suites on hardware,
+and self-host on Oasis32.
+
+### Tasks
+- [ ] **Native Midway Core (`mwa`) & `.mwtest` runner on Oasis32:**
+  - Streaming OAFS multi-pass implementation using `lib/bufio` (single shared
+    `oafs_disk` per writable volume) within the 392 KB TPA.
+  - Package `/lib/midway/errors.txt` and `oasis32/helpfiles/midway-oasis32.txt`.
+  - Run all Midway Core `.mwtest` suites natively on Oasis32 hardware.
+- [ ] **Native Midway Plus (`mwc`) & self-hosting bootstrap:**
+  - Implement `mwc` lowering `.mw` -> `/tmp/<name>.core.mw` and chaining to
+    `mwa` via `/tmp/cmdqueue` so each stage gets the full 392 KB TPA.
+  - Verify Midway Plus `.mwtest` suites and self-host (`mwc` compiling itself
+    on Oasis32 with bit-for-bit identical output).

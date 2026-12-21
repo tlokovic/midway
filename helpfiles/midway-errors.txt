@@ -1,0 +1,27 @@
+MIDWAY ERROR CODES (E1xx-E8xx)
+==============================
+
+Conformant Midway implementations report normative error codes (E1xx-E6xx
+for Midway Core; E7xx-E8xx added by Midway Plus) alongside file name and
+line number (honoring @line directives). Human-readable message wording is
+non-normative; reference text lives in errors.txt (/lib/midway/errors.txt
+on Oasis32).
+
+MIDWAY CORE RANGES
+------------------
+  E1xx  Lexical (unterminated string/char/comment, bad escape/number)
+  E2xx  Syntax (coarse: E200 syntax, E201 EOF, E202 invalid scope placement)
+  E3xx  Names, scopes, @use, @import, @const cycles, unresolved references
+  E4xx  Layout, @at, @place, @displace, @output, overflow/overlap/cycles
+  E5xx  Templates (@tmpl/@inst), @if/@elif/@else, stratification, limits
+  E6xx  Expressions, RV32 instructions, alignment, @norvc, data, @crc32
+
+MIDWAY PLUS RANGES
+------------------
+  E7xx  Types, @struct, @type, @static, @sizeof/@alignof, typed @const
+  E8xx  @fn and @asm_fn (params, returns, loops, match, pointers, casts)
+
+SEE ALSO
+--------
+  `help midway`, `help midway-core`, `help midway-plus`,
+  `help midway-oasis32`

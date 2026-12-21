@@ -1,0 +1,96 @@
+# Midway Error Code Catalog (Non-Normative Message Text)
+# Format: <CODE> <message>
+# Lines starting with '#' and blank lines are comments/ignored.
+# Codes E1xx-E6xx belong to Midway Core; E7xx-E8xx belong to Midway Plus.
+# On Oasis32, this file lives at /lib/midway/errors.txt and is read only on error.
+
+# --- E1xx: Lexical (Midway Core) ---
+E101 Unterminated string literal
+E102 Unterminated or invalid character literal
+E103 Unterminated block comment
+E104 Invalid escape sequence
+E105 Invalid numeric literal or underscore separator
+E106 Unexpected character in source
+
+# --- E2xx: Syntax & Directive Placement (Midway Core, coarse) ---
+E200 Syntax error
+E201 Unexpected end of file
+E202 Directive or statement not allowed in this scope kind
+
+# --- E3xx: Names, Scopes, @use & @import (Midway Core) ---
+E301 Undefined symbol or scope path
+E302 Duplicate declaration in the same scope
+E303 Reserved scope member name ('start', 'end', or 'size')
+E304 Scope name cannot be used directly as an integer or address
+E305 Reference into an unresolved (@at ?) scope from a resolved scope
+E306 Scope property ('start', 'end', or 'size') is invalid on a namespace
+E307 @use target not found or invalid
+E308 @use introduces a duplicate or conflicting symbol name
+E309 Imported file not found or unreadable
+E310 Cyclic @const dependency
+
+# --- E4xx: Layout, @at, @place, @displace & @output (Midway Core) ---
+E401 @at ? is only valid in a namespace scope and must be named
+E402 @at <range> is not allowed inside a pending scope
+E403 @at ..<end> without <start> is only valid inside an anchored scope
+E404 Scope layout overflow (pc exceeds end, or end < start)
+E405 Nested scope containment violation (child exceeds parent bounds)
+E406 Sibling layout scopes overlap (or start precedes current pc)
+E407 @align argument must be a positive power of two
+E408 @fill count cannot be negative
+E409 @place target must be a pending (@at ?) root scope
+E410 @place applied more than once to the same @at ? scope
+E411 @displace target must be a resolved layout scope
+E412 @output target must be a resolved layout scope
+E413 Duplicate @output file path in the same build
+E414 Cyclic @place, @displace, or @at layout dependency
+
+# --- E5xx: Templates (@tmpl/@inst) & Conditionals (@if/@elif/@else) (Midway Core) ---
+E501 Static declaration (@import, @use, @const, @tmpl) not allowed inside @if or @tmpl
+E502 @if/@elif condition must be a pure constant
+E503 @inst target is not a @tmpl
+E504 @inst argument count mismatch
+E505 @inst argument kind is invalid for parameter usage
+E506 @inst recursion depth or total expansion step limit exceeded
+
+# --- E6xx: Expressions, RV32 Instructions, Data & @crc32 (Midway Core) ---
+E601 Layout-time expression cannot use a forward layout reference
+E602 Compile-time division or remainder by zero
+E603 Compile-time shift count out of range (must be 0..63)
+E604 Unknown RISC-V mnemonic, register, or CSR name
+E605 Invalid instruction operand count or operand form
+E606 Instruction emitted at unaligned (odd) pc
+E607 Compressed c.* instruction not allowed inside @norvc
+E608 Branch or jump target out of range or unaligned
+E609 Immediate or data value out of range for target width
+E610 @crc32 target scope is not emitted in the same @output file
+E611 Self-referential or nested @crc32 is not allowed
+
+# --- E7xx: Types, @struct, @type, @static & Typed @const (Midway Plus) ---
+E701 Unknown type name
+E702 Type mismatch (implicit conversion not allowed)
+E703 Invalid array length (must be a type-level constant > 0)
+E704 Empty @struct definition is not allowed
+E705 Direct @struct value cycle
+E706 Unknown or duplicate struct field name
+E707 Structs cannot be passed, returned, or assigned by value
+E708 Invalid struct literal (missing fields without '..', or invalid context)
+E709 Invalid @static initializer
+E710 @sizeof/@alignof requires a type or named variable/field
+E711 @sizeof/@alignof is not allowed in @if/@elif conditions
+E712 'void' is only valid as '*void'
+E713 Cannot take address of fixed-size array (&arr); use arr or &arr[0]
+
+# --- E8xx: Embedded Functions (@fn & @asm_fn) (Midway Plus) ---
+E801 Function exceeds maximum parameter count (8 in v1)
+E802 Function call argument count or type mismatch
+E803 Missing definite return in non-void function, or return value mismatch
+E804 'break' or 'continue' outside a loop
+E805 Condition in 'if', 'while', or 'for' must have type 'bool'
+E806 Invalid match scrutinee, non-constant pattern, or duplicate match pattern
+E807 Cannot assign to or take address of non-lvalue or @const
+E808 Invalid pointer operation (*void arithmetic/indexing, or mismatched pointer types)
+E809 Unary '-' is not allowed on unsigned integer types
+E810 Invalid conversion builtin arguments or target width
+E811 Missing type annotation in 'let' declaration
+E812 Call target is not a function or function pointer

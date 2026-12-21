@@ -1,0 +1,61 @@
+MIDWAY ASSEMBLER & LANGUAGE: OVERVIEW
+=====================================
+
+Midway (.mw) is a whole-program RV32IMAC_Zifencei assembler and embedded
+systems language with scoped-block memory layout, hermetic modules,
+templates, and an optional statically typed function layer.
+
+CONFORMANCE LEVELS
+------------------
+  Midway Core   Complete RV32IMAC_Zifencei assembler with scoped layout
+                (@at, @place, @displace), templates (@tmpl/@inst),
+                stratified conditionals (@if/@elif/@else), hermetic cyclic
+                @import, @use, @const, @crc32, and @output.
+
+  Midway Plus   Purely additive superset of Midway Core adding @type,
+                @struct, @static, typed @const, @fn, and @asm_fn. Every
+                valid Midway Plus program lowers to Midway Core without
+                running any layout passes.
+
+TOPICS
+------
+  `help midway`           Overview, conformance levels, and topic index
+  `help midway-core`      Midway Core assembler, layout, templates, ISA
+  `help midway-plus`      Midway Plus types, structs, statics, and @fn
+  `help midway-errors`    Normative error codes (E1xx-E8xx)
+  `help midway-oasis32`   Oasis32 CLI (mwa, mwc), /lib/midway/, and limits
+
+EXAMPLE (MIDWAY CORE)
+---------------------
+  bios {
+      @const SYS_TEXT_PUTS = 0x82
+      code @at ? {
+          text_puts:
+              li a7, SYS_TEXT_PUTS
+              ecall
+              ret
+      }
+      @use code::*
+  }
+
+  main @at ? {
+      entry:
+          la a0, msg
+          call bios::text_puts
+          li a0, 0
+          ret
+      msg:
+          @text "Hello from Midway!\n\0"
+  }
+
+  app @at 0x2001_0000 {
+      @place main
+      @place bios::code
+  }
+
+  @output "hello.bin" app
+
+SEE ALSO
+--------
+  `help midway-core`, `help midway-plus`, `help midway-errors`,
+  `help midway-oasis32`

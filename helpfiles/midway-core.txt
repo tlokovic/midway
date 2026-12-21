@@ -1,0 +1,20 @@
+MIDWAY CORE: ASSEMBLER & LAYOUT SPECIFICATION
+=============================================
+
+[Draft placeholder -- to be ported from Oasis32/docs/future/MidwaySpec.md
+Part I (v0.4) into 80-column pure 7-bit ASCII.]
+
+PLANNED SECTIONS
+----------------
+  1. Target ISA & Whole-Program Model
+  2. Lexical Structure (CP437, @ sigil, literals, @line)
+  3. Scopes (namespace, anchored, pending; resolved vs. unresolved; @use)
+  4. Multi-File Composition (hermetic, deduplicated, cyclic @import)
+  5. Layout Composition (@at, @place, @displace, @tmpl/@inst, @if, @norvc,
+     @output)
+  6. Compile-Time Constants & Expressions (64-bit @const, tiers, operators)
+  7. RV32IMAC_Zifencei Instructions, Pseudos, Labels, Data & @crc32
+
+SEE ALSO
+--------
+  `help midway`, `help midway-plus`, `help midway-errors`

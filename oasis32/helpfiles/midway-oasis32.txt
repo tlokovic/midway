@@ -1,0 +1,24 @@
+MIDWAY ON OASIS32 (mwa, mwc)
+============================
+
+[Draft placeholder -- to be completed when Stage 3 native Oasis32 binaries
+are implemented.]
+
+TOOLS
+-----
+  mwa <entry.mw> [options]   Midway Core assembler
+  mwc <entry.mw> [options]   Midway Plus compiler (lowers to Core + runs mwa)
+
+OPTIONS (PLANNED)
+-----------------
+  --emit-expanded   Dump @if-free, @tmpl-free expanded Midway source
+  --emit-core       Dump lowered Midway Core (.core.mw) assembly (mwc only)
+
+SYSTEM FILES
+------------
+  /lib/midway/errors.txt   Error message text catalog (loaded only on error)
+
+SEE ALSO
+--------
+  `help midway`, `help midway-core`, `help midway-plus`,
+  `help midway-errors`

@@ -1,0 +1,21 @@
+MIDWAY PLUS: TYPES & EMBEDDED FUNCTIONS SPECIFICATION
+=====================================================
+
+[Draft placeholder -- to be ported from Oasis32/docs/future/MidwaySpec.md
+Part II (v0.4) into 80-column pure 7-bit ASCII.]
+
+Midway Plus is a purely additive superset of Midway Core. Every valid
+Midway Plus program must type-check and lower to Midway Core without
+running any layout passes (Normative Lowerability Invariant).
+
+PLANNED SECTIONS
+----------------
+  1. Additive Lexical & Scope Extensions (@sizeof/@alignof tier)
+  2. Primitive & Compound Types (@type, pointers, fixed-size arrays)
+  3. Structs (@struct) & Pointer-Only ABI
+  4. Typed Static Storage (@static) & Assembly/@fn Symbol Contract
+  5. Embedded Functions (@fn, @asm_fn, statements, expressions, RV32 math)
+
+SEE ALSO
+--------
+  `help midway`, `help midway-core`, `help midway-errors`
