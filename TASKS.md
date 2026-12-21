@@ -118,6 +118,24 @@ and validated on a small vertical slice of real Oasis32 targets.
     (one tiny DOS exe such as `echo`/`cat`, one pure library + unit test such
     as `lib/rand`, and one `.oasis32-boot` target) wired through CMake,
     verifying binaries on real Oasis32 hardware.
+- [ ] **Oasis32 BIOS bit-identical Core port (Validation Interregnum):**
+  - Add `--depfile <out.d>` to `mw_core.py` (for Ninja transitive `@import`
+    tracking) and add `oasis32_add_midway_bios` in `Oasis32/cmake/midway.cmake`
+    (assembling raw Flash `.bin` and converting to `.uf2` via `picotool`,
+    coexisting as `bios_mw`).
+  - Port `Oasis32/internal/bios/` to Midway Core `.mw` modules (Flash XIP at
+    `0x1000_0000`, virtual USB DPRAM / Scratchpad Banks 8/9 scopes, `@norvc`
+    vectored `mtvec`, `Xh3irq` CSRs `meiea`/`meinext`, Core 1 HSTX scanline
+    compositor, and font/splash data).
+  - Statically verify **bit-for-bit identity** of the raw Flash binary against
+    a `gas`/`ld` reference build compiled with
+    `-march=rv32ima_zifencei -Wl,--no-relax` (matching section order), proving
+    both the manual port and `mw_core` without distorting Midway Core to mimic
+    GNU RVC/linker relaxation.
+  - Flash `bios_mw.uf2` to real Oasis32 hardware and verify full boot, DVI/HSTX
+    video, keyboard/mouse, serial OAXF, and SD/DOS boot. *(DOS utilities,
+    libraries, and demos wait for Stage 2 so they are ported once directly into
+    Midway Plus.)*
 
 ---
 
@@ -177,10 +195,6 @@ and self-host on Oasis32.
 
 Items surfaced while road-testing Midway Core on real Oasis32 targets:
 
-- [ ] **Ninja `DEPFILE` support (`--depfile <out.d>`):** Emit a Makefile-style
-  dependency file listing all transitively `@import`ed `.mw` files from
-  `mw_core.py` / `mw_plus.py` and wire `DEPFILE` into
-  `Oasis32/cmake/midway.cmake` so manual `DEPENDS` lists are unnecessary.
 - [ ] **Layout map & size report (`--map` / `--size`):** Emit scope addresses,
   byte sizes, and RAM slack summary from `mw_core.py` (bringing build-report
   parity with `gas`/`ld`'s `.map` and `.size.txt`).
