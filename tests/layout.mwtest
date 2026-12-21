@@ -1,0 +1,155 @@
+# Midway Core Conformance Suite: Layout, @at, @place, @displace, @crc32, @output
+
+@TEST at_ranges_align_and_fill
+@LEVEL core
+@FILE main.mw
+// Tests @at <start>, @at <start>..<end> (with upfront end/size), @at ..<end>,
+// @align, @fill (including 0-count no-op), and @pc.
+app @at 0x1000 {
+    hdr @at ..(@pc + 8) {
+        @u16 hdr::size      // known upfront: 8
+        @u16 hdr::end - hdr::start
+        @u8 0xAA
+        // trailing 3 bytes zero-padded to 0x1008
+    }
+    mid @at 0x100C..0x1010 {
+        // 4 bytes zero-padded between 0x1008 and 0x100C
+        @fill 0, 0xFF       // no-op
+        @fill 2, 0x55
+        // trailing 2 bytes zero-padded to 0x1010
+    }
+    @u8 0x01
+    @align 4                // pads 3 zero bytes to 0x1014
+    @u32 @pc                // 0x1014
+}
+@output "out.bin" app
+@EXPECT_HEX out.bin
+08 00 08 00 AA 00 00 00     // hdr [0x1000..0x1008)
+00 00 00 00                 // gap [0x1008..0x100C)
+55 55 00 00                 // mid [0x100C..0x1010)
+01 00 00 00                 // 0x01 + @align 4
+14 10 00 00                 // @u32 @pc = 0x1014
+@END
+
+@TEST place_nested_and_equivalent_paths
+@LEVEL core
+@FILE main.mw
+// Tests @place of @at ? into @at ? and then into anchored scope, plus
+// verifying original lexical path == placed alias path.
+leaf @at ? {
+    @u32 0x11223344
+    mark:
+        @u32 mark
+}
+
+mid @at ? {
+    @u32 0xAABBCCDD
+    p_leaf @place leaf
+}
+
+app @at 0x2001_0000 {
+    p_mid @place mid
+    @u32 leaf::mark
+    @u32 app::p_mid::p_leaf::mark
+    @u32 mid::size
+}
+@output "out.bin" app
+@EXPECT_HEX out.bin
+DD CC BB AA                 // mid header (0x2001_0000)
+44 33 22 11                 // leaf start (0x2001_0004)
+08 00 01 20                 // leaf::mark = 0x2001_0008
+08 00 01 20                 // leaf::mark via original path
+08 00 01 20                 // app::p_mid::p_leaf::mark via placed alias
+0C 00 00 00                 // mid::size = 12
+@END
+
+@TEST displace_nested_path_offsets_and_virtual
+@LEVEL core
+@FILE main.mw
+// Tests 3-level nested @displace path-offset coordinate systems, virtual
+// unemitted scopes (vram), repeatable @displace, and non-shifting pure values.
+vram @at 0x2007_E440 {
+    @place tramp
+}
+
+tramp @at ? {
+    @const MAGIC = 0x42
+    entry:
+        @u32 entry          // logical address: 0x2007_E440
+        @u32 @pc            // logical pc: 0x2007_E444
+}
+
+dos @at 0x2000_0000 {
+    @u32 0xDEADBEEF         // 4 bytes at 0x2000_0000
+    d_tramp @displace tramp // staged at 0x2000_0004
+}
+
+file @at 0 {
+    @u32 tramp::start               // 0x2007_E440 (logical)
+    @u32 dos::d_tramp::start        // 0x2000_0004 (RAM staged)
+    @u32 file::d_dos::d_tramp::start // 0x0000_0018 (file byte offset = 20 + 4)
+    @u32 file::d_dos::d_tramp::size // 8 (pure value does NOT shift)
+    @u32 file::d_dos::d_tramp::MAGIC // 0x42 (pure @const does NOT shift)
+    d_dos @displace dos             // staged at file offset 20 (0x14)
+}
+
+@output "out.bin" file
+@EXPECT_HEX out.bin
+40 E4 07 20                 // tramp::start = 0x2007_E440
+04 00 00 20                 // dos::d_tramp::start = 0x2000_0004
+18 00 00 00                 // file::d_dos::d_tramp::start = 0x18
+08 00 00 00                 // size = 8 (unshifted)
+42 00 00 00                 // MAGIC = 0x42 (unshifted)
+EF BE AD DE                 // dos +0 (file offset 0x14)
+40 E4 07 20                 // tramp::entry logical addr (file offset 0x18)
+44 E4 07 20                 // tramp @pc logical addr (file offset 0x1C)
+@END
+
+@TEST crc32_single_multi_and_displaced
+@LEVEL core
+@FILE main.mw
+// Tests IEEE 802.3 CRC-32 ("123456789" -> 0xCBF43926) over a displaced scope
+// and multi-scope concatenation ("1234" + "56789" -> 0xCBF43926).
+payload @at 0x2001_0000 {
+    p1 { @text "1234" }
+    p2 { @text "56789" }
+}
+
+img @at 0 {
+    @crc32 body
+    @crc32 body::p1, body::p2
+    body @displace payload
+}
+
+@output "out.bin" img
+@EXPECT_HEX out.bin
+26 39 F4 CB                 // CRC32("123456789") = 0xCBF43926 (LE)
+26 39 F4 CB                 // CRC32(p1, p2)      = 0xCBF43926 (LE)
+31 32 33 34 35 36 37 38 39  // "123456789"
+@END
+
+@TEST multiple_outputs_and_repeatable_displace
+@LEVEL core
+@FILE main.mw
+// Same resolved scope @displaced into two distinct @output files.
+core @at 0x2001_0000 {
+    @u32 0xCAFEBABE
+}
+
+out_a @at 0 {
+    @u8 0xAA
+    @displace core
+}
+
+out_b @at 0 {
+    @u8 0xBB
+    @displace core
+}
+
+@output "a.bin" out_a
+@output "b.bin" out_b
+@EXPECT_HEX a.bin
+AA BE BA FE CA              // a.bin
+@EXPECT_HEX b.bin
+BB BE BA FE CA              // b.bin
+@END

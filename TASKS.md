@@ -63,16 +63,24 @@ and validated on a small vertical slice of real Oasis32 targets.
     supplements, starting with the Reference Compilation Strategy appendix
     (`midway/docs/Architecture.md`), toward fully migrating
     `Oasis32/docs/future/Midway*.md` into `midway/`.
-- [ ] **Data-driven `.mwtest` harness & `gas` ISA oracle (`python/mw_test.py`, `python/gen_isa_vectors.py`, `tests/`):**
-  - Implement `python/mw_test.py` supporting multi-file virtual inputs,
-    `EXPECT_HEX` blocks with `//` comments (with rich offset + word/XOR diff
-    + comment-line reporting on failure), and `EXPECT_ERR <E###> <line>`.
-  - Write host-only `python/gen_isa_vectors.py` using `riscv32-unknown-elf-as`
-    to bake `tests/isa.mwtest` (all `RV32IMAC_Zifencei` instructions, CSRs,
-    `Xh3irq`, boundary immediates, scrambled `c.*` encodings, and pseudos).
+- [x] **Data-driven `.mwtest` harness & `gas` ISA oracle (`python/mw_test.py`, `python/gen_isa_vectors.py`, `tests/`):**
+  - Implement `python/mw_test.py` (mirroring `itty/python/itty_test.py`:
+    `--cmd` / `MIDWAY_CMD`, temp-dir execution, multi-file virtual inputs,
+    `EXPECT_HEX` blocks with `//` comments and rich offset + word/XOR diff
+    + comment-line reporting on failure, and `EXPECT_ERR <E###> <line> [<file>]`
+    parsing `<file>:<line>: error [E###]: <msg>`), plus a self-test verifying
+    the harness itself before `mw_core.py` exists.
+  - Write host-only `python/gen_isa_vectors.py` auto-discovering
+    `riscv32-pico-elf-as` / `riscv32-unknown-elf-as` (matching
+    `Oasis32/cmake/riscv32_toolchain.cmake` hints) to bake `tests/isa.mwtest`
+    (all `RV32IMAC_Zifencei` instructions, standard M-mode CSRs, Hazard3
+    `Xh3irq` CSRs `meiea..meicontext`, boundary immediates, scrambled `c.*`
+    encodings, and pseudos).
   - Author portable Midway Core conformance suites: `tests/scopes.mwtest`,
     `tests/layout.mwtest`, `tests/templates.mwtest`, `tests/modules.mwtest`,
     and `tests/core_errors.mwtest` (covering `E1xx–E6xx`).
+  - *(Defer `midway/oasis32/CMakeLists.txt` until Oasis32 build targets exist,
+    matching `itty`.)*
 - [ ] **Python Midway Core implementation (`python/`):**
   - Lexer (CP437, `@` directives, literals, `_` separators, escapes, `@line`).
   - Stratum-1 static indexer (`@import` with cyclic deduplication, `@use`,

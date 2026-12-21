@@ -422,8 +422,9 @@ identical output (`help midway-plus`). Normative error codes referenced as
       csrwi, csrsi, csrci.
     - CSR names: standard M-mode CSRs (mstatus, misa, mie, mtvec, mscratch,
       mepc, mcause, mtval, mip, mcycle, mcycleh, minstret, minstreth,
-      mhartid), Hazard3 Xh3irq CSRs (meie, meip, meinext, meicontext,
-      meiprio), and raw 12-bit numeric CSR IDs (0x000..0xFFF).
+      mhartid), Hazard3 Xh3irq CSRs (meiea=0xBE0, meipa=0xBE1, meifa=0xBE2,
+      meipra=0xBE3, meinext=0xBE4, meicontext=0xBE5), and raw 12-bit numeric
+      CSR IDs (0x000..0xFFF).
     - Registers & memory operands: standard gas operand order (rd, rs1, rs2),
       ABI register names (zero, ra, sp, gp, tp, t0-t6, s0-s11, a0-a7, fp) and
       x0-x31. Memory operands use offset(rs1) where offset is any assembly-

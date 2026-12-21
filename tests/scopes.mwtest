@@ -1,0 +1,136 @@
+# Midway Core Conformance Suite: Scopes, Names, @const, @use, Literals & Data
+
+@TEST literals_and_data_directives
+@LEVEL core
+@FILE main.mw
+// Tests integer literals (dec, leading-zero dec, hex, bin, _), char literals,
+// escapes, @text, @u8..@i32, ';' terminators, and /* ... */ comments.
+app @at 0x1000 {
+    @u8 0, 010, 0xFF, 0b1010_0101, 'A', '\n', '\0', '\'', '\x7F'
+    @i8 -128, -1, 0, 127
+    @u16 0x1234, 1_000; @i16 -32768, -1 /* inline comment */
+    @u32 0x2001_0000, -0x0000_0001 + 2
+    @i32 -2147483648, 2147483647
+    @text "Hi!\t\r\n\\\"\x41"
+}
+@output "out.bin" app
+@EXPECT_HEX out.bin
+00 0A FF A5 41 0A 00 27 7F  // @u8 literals & escapes
+80 FF 00 7F                 // @i8 -128, -1, 0, 127
+34 12 E8 03                 // @u16 0x1234, 1000
+00 80 FF FF                 // @i16 -32768, -1
+00 00 01 20 01 00 00 00     // @u32 0x20010000, 1
+00 00 00 80 FF FF FF 7F     // @i32 -2^31, 2^31-1
+48 69 21 09 0D 0A 5C 22 41  // @text "Hi!\t\r\n\\\"\x41" (no NUL)
+@END
+
+@TEST const_64bit_and_operators
+@LEVEL core
+@FILE main.mw
+// Tests 64-bit intermediate arithmetic, truncating / and %, arithmetic >>,
+// comparisons, short-circuit &&/|| (guarding div-by-zero), and right-assoc ?:.
+@const BIG_DIFF = (0x2008_0000 - 0x2001_0000) + FWD_CONST
+@const FWD_CONST = 0x100
+@const DIV_NEG = -7 / 2            // -3 (trunc toward zero)
+@const REM_NEG = -7 % 2            // -1 (trunc toward zero)
+@const ASHIFT = (-8) >> 1          // -4 (arithmetic right shift)
+@const PREC = 1 + 2 * 3            // 7
+@const BITOPS = (0xF0 & 0x3C) | (0x0F ^ 0x05)  // 0x30 | 0x0A = 0x3A
+@const SHORT_AND = (0 && (1 / 0)) ? 99 : 11
+@const SHORT_OR  = (1 || (1 / 0)) ? 22 : 99
+@const TERN_R = 0 ? 1 : 1 ? 33 : 44
+@const CMP_OK = (-1 < 0) && (5 >= 5) && (3 != 4) && !(0)
+@const WIDE_MUL = (0x1_0000_0000 * 3) >> 32    // 3 (64-bit intermediate)
+
+app @at 0 {
+    @u32 BIG_DIFF
+    @i32 DIV_NEG, REM_NEG, ASHIFT
+    @u8 PREC, BITOPS, SHORT_AND, SHORT_OR, TERN_R, CMP_OK, WIDE_MUL
+}
+@output "out.bin" app
+@EXPECT_HEX out.bin
+00 01 07 00                 // BIG_DIFF = 0x00070100
+FD FF FF FF                 // DIV_NEG = -3
+FF FF FF FF                 // REM_NEG = -1
+FC FF FF FF                 // ASHIFT = -4
+07 3A 0B 16 21 01 03        // PREC, BITOPS, SHORT_AND, SHORT_OR, TERN_R, CMP_OK, WIDE_MUL
+@END
+
+@TEST scope_shadowing_root_and_forward
+@LEVEL core
+@FILE main.mw
+// Tests lexical shadowing (including forward inner decl shadowing outer),
+// module-root '::' bypass, and anonymous { ... } scope hiding.
+@const VAL = 0x11
+
+app @at 0x1000 {
+    @u8 VAL                 // resolves to forward inner VAL (0x22)
+    @u8 ::VAL               // module root bypass -> 0x11
+    @const VAL = 0x22
+    {
+        @const VAL = 0x33
+        @u8 VAL             // 0x33
+        @u8 ::VAL           // 0x11
+    }
+    {
+        @const VAL = 0x44   // distinct anonymous scope, no conflict
+        @u8 VAL             // 0x44
+    }
+    @u8 VAL                 // back to app::VAL (0x22)
+}
+@output "out.bin" app
+@EXPECT_HEX out.bin
+22 11 33 11 44 22           // inner fwd, root, anon1, root, anon2, app
+@END
+
+@TEST use_single_alias_wildcard_and_unplaced
+@LEVEL core
+@FILE main.mw
+// Tests @use single, aliased @use, wildcard @use ::* (excluding start/end/size),
+// and confirms @use into an unplaced @at ? scope does not trigger E305.
+defs {
+    @const A = 0xAA
+    @const B = 0xBB
+    unused_code @at ? {
+        never_called:
+            @u32 0xDEADBEEF
+    }
+    @use unused_code::*     // alias only, not a reference -> valid!
+}
+
+reexport {
+    @use defs::A
+    alt_b @use defs::B
+}
+
+app @at 0x2000 {
+    @use reexport::*
+    @const start_ok = 1     // proves 'start' was not imported by wildcard
+    @u8 A, alt_b, start_ok
+}
+@output "out.bin" app
+@EXPECT_HEX out.bin
+AA BB 01                    // defs::A, reexport::alt_b, start_ok
+@END
+
+@TEST norvc_block_no_scope
+@LEVEL core
+@FILE main.mw
+// Tests @norvc restores enclosing RVC setting and does not create a scope
+// (labels inside @norvc remain visible in the enclosing scope).
+app @at 0x2001_0000 {
+    c.nop                   // 2 bytes (RVC allowed)
+    @align 4
+    @norvc {
+        vec:
+            nop             // 4 bytes (uncompressed)
+    }
+    c.j vec                 // 2 bytes (RVC restored; 'vec' visible!)
+}
+@output "out.bin" app
+@EXPECT_HEX out.bin
+01 00                       // c.nop
+00 00                       // @align 4 padding
+13 00 00 00                 // vec: nop (at +4)
+F5 BF                       // c.j vec (-4 from +8)
+@END

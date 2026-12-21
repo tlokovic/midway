@@ -1,0 +1,534 @@
+# Midway Core Conformance Suite: Negative Tests (E1xx-E6xx & @line)
+
+# --- E1xx: Lexical ---
+
+@TEST err_E101_unterminated_string
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @text "unterminated
+}
+@EXPECT_ERR E101 2
+@END
+
+@TEST err_E102_invalid_char_literal
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @u8 'AB'
+}
+@EXPECT_ERR E102 2
+@END
+
+@TEST err_E103_unterminated_block_comment
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    /* never closed
+    @u8 1
+}
+@EXPECT_ERR E103 2
+@END
+
+@TEST err_E104_invalid_escape
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @text "\q"
+}
+@EXPECT_ERR E104 2
+@END
+
+@TEST err_E105_invalid_number_underscore
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @u32 0x_1234
+}
+@EXPECT_ERR E105 2
+@END
+
+@TEST err_E106_unexpected_char
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @u8 $
+}
+@EXPECT_ERR E106 2
+@END
+
+# --- E2xx: Syntax & Placement ---
+
+@TEST err_E200_syntax
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @u8 1 + * 2
+}
+@EXPECT_ERR E200 2
+@END
+
+@TEST err_E201_unexpected_eof
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @u8 1
+@EXPECT_ERR E201 2
+@END
+
+@TEST err_E202_directive_in_namespace
+@LEVEL core
+@FILE main.mw
+ns {
+    @u8 1
+}
+@EXPECT_ERR E202 2
+@END
+
+# --- E3xx: Names, Scopes, @use & @import ---
+
+@TEST err_E301_undefined_symbol
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @u32 does_not_exist
+}
+@output "out.bin" app
+@EXPECT_ERR E301 2
+@END
+
+@TEST err_E302_duplicate_decl
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @const X = 1
+    @const X = 2
+}
+@EXPECT_ERR E302 3
+@END
+
+@TEST err_E303_reserved_member_name
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @const size = 4
+}
+@EXPECT_ERR E303 2
+@END
+
+@TEST err_E304_scope_as_integer
+@LEVEL core
+@FILE main.mw
+sub @at 0x100 { @u8 1 }
+app @at 0 {
+    @u32 sub
+}
+@output "out.bin" app
+@EXPECT_ERR E304 3
+@END
+
+@TEST err_E305_unresolved_scope_ref
+@LEVEL core
+@FILE main.mw
+unplaced @at ? {
+    lbl: @u8 1
+}
+app @at 0 {
+    @u32 unplaced::lbl
+}
+@output "out.bin" app
+@EXPECT_ERR E305 5
+@END
+
+@TEST err_E306_property_on_namespace
+@LEVEL core
+@FILE main.mw
+ns { @const X = 1 }
+app @at 0 {
+    @u32 ns::size
+}
+@output "out.bin" app
+@EXPECT_ERR E306 3
+@END
+
+@TEST err_E307_invalid_use_target
+@LEVEL core
+@FILE main.mw
+ns { @const A = 1 }
+@use ns::missing
+@EXPECT_ERR E307 2
+@END
+
+@TEST err_E308_use_conflict
+@LEVEL core
+@FILE main.mw
+a { @const X = 1 }
+b { @const X = 2 }
+c {
+    @use a::*
+    @use b::*
+}
+@EXPECT_ERR E308 5
+@END
+
+@TEST err_E309_import_missing
+@LEVEL core
+@FILE main.mw
+m @import "no_such_file.mw"
+@EXPECT_ERR E309 1
+@END
+
+@TEST err_E310_const_cycle
+@LEVEL core
+@FILE main.mw
+@const A = B + 1
+@const B = A + 1
+app @at 0 { @u32 A }
+@output "out.bin" app
+@EXPECT_ERR E310 1
+@END
+
+# --- E4xx: Layout, @at, @place, @displace & @output ---
+
+@TEST err_E401_at_pending_in_anchored
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    bad @at ? { @u8 1 }
+}
+@EXPECT_ERR E401 2
+@END
+
+@TEST err_E402_at_range_in_pending
+@LEVEL core
+@FILE main.mw
+p @at ? {
+    bad @at 0x100 { @u8 1 }
+}
+@EXPECT_ERR E402 2
+@END
+
+@TEST err_E403_at_end_only_in_namespace
+@LEVEL core
+@FILE main.mw
+bad @at ..0x10 {
+    @u8 1
+}
+@EXPECT_ERR E403 1
+@END
+
+@TEST err_E404_layout_overflow
+@LEVEL core
+@FILE main.mw
+app @at 0..4 {
+    @u32 1
+    @u8 2
+}
+@output "out.bin" app
+@EXPECT_ERR E404 3
+@END
+
+@TEST err_E405_containment_violation
+@LEVEL core
+@FILE main.mw
+app @at 0x100..0x108 {
+    inner @at 0x104..0x110 {
+        @u8 1
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E405 2
+@END
+
+@TEST err_E406_sibling_overlap
+@LEVEL core
+@FILE main.mw
+app @at 0x100 {
+    a @at 0x100..0x108 { @u32 1 }
+    b @at 0x104..0x10C { @u32 2 }
+}
+@output "out.bin" app
+@EXPECT_ERR E406 3
+@END
+
+@TEST err_E407_align_not_pow2
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @align 3
+}
+@output "out.bin" app
+@EXPECT_ERR E407 2
+@END
+
+@TEST err_E408_fill_negative
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @fill -1, 0
+}
+@output "out.bin" app
+@EXPECT_ERR E408 2
+@END
+
+@TEST err_E409_place_not_pending_root
+@LEVEL core
+@FILE main.mw
+a @at 0x100 { @u8 1 }
+b @at 0x200 {
+    @place a
+}
+@EXPECT_ERR E409 3
+@END
+
+@TEST err_E410_duplicate_place
+@LEVEL core
+@FILE main.mw
+p @at ? { @u8 1 }
+app @at 0 {
+    @place p
+    @place p
+}
+@output "out.bin" app
+@EXPECT_ERR E410 4
+@END
+
+@TEST err_E411_displace_unresolved
+@LEVEL core
+@FILE main.mw
+p @at ? { @u8 1 }
+app @at 0 {
+    @displace p
+}
+@output "out.bin" app
+@EXPECT_ERR E411 3
+@END
+
+@TEST err_E412_output_unresolved
+@LEVEL core
+@FILE main.mw
+p @at ? { @u8 1 }
+@output "out.bin" p
+@EXPECT_ERR E412 2
+@END
+
+@TEST err_E413_duplicate_output_path
+@LEVEL core
+@FILE main.mw
+a @at 0 { @u8 1 }
+b @at 0 { @u8 2 }
+@output "dup.bin" a
+@output "dup.bin" b
+@EXPECT_ERR E413 4
+@END
+
+@TEST err_E414_place_cycle
+@LEVEL core
+@FILE main.mw
+a @at ? { @place b }
+b @at ? { @place a }
+app @at 0 { @place a }
+@output "out.bin" app
+@EXPECT_ERR E414 3
+@END
+
+# --- E5xx: Templates & Conditionals ---
+
+@TEST err_E501_static_decl_in_if
+@LEVEL core
+@FILE main.mw
+@if 1 {
+    @const X = 1
+}
+@EXPECT_ERR E501 2
+@END
+
+@TEST err_E502_if_not_pure_const
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @if @pc == 0 {
+        @u8 1
+    }
+}
+@EXPECT_ERR E502 2
+@END
+
+@TEST err_E503_inst_not_tmpl
+@LEVEL core
+@FILE main.mw
+@const X = 1
+app @at 0 {
+    @inst X()
+}
+@EXPECT_ERR E503 3
+@END
+
+@TEST err_E504_inst_arity
+@LEVEL core
+@FILE main.mw
+@tmpl t(a, b) { @u8 a, b }
+app @at 0 {
+    @inst t(1)
+}
+@EXPECT_ERR E504 3
+@END
+
+@TEST err_E505_inst_bad_arg_kind
+@LEVEL core
+@FILE main.mw
+@tmpl t(s) { @text s }
+app @at 0 {
+    @inst t(123)
+}
+@EXPECT_ERR E505 3
+@END
+
+@TEST err_E506_inst_recursion_limit
+@LEVEL core
+@FILE main.mw
+@tmpl inf(n) {
+    @inst inf(n + 1)
+    @u8 0
+}
+app @at 0 {
+    @inst inf(0)
+}
+@EXPECT_ERR E506 2
+@END
+
+# --- E6xx: Expressions, RV32 Instructions, Data & @crc32 ---
+
+@TEST err_E601_forward_in_layout_expr
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @fill later, 0
+    later:
+        @u8 1
+}
+@output "out.bin" app
+@EXPECT_ERR E601 2
+@END
+
+@TEST err_E602_div_by_zero
+@LEVEL core
+@FILE main.mw
+@const X = 10 / 0
+app @at 0 { @u32 X }
+@output "out.bin" app
+@EXPECT_ERR E602 1
+@END
+
+@TEST err_E603_shift_out_of_range
+@LEVEL core
+@FILE main.mw
+@const X = 1 << 64
+app @at 0 { @u32 X }
+@output "out.bin" app
+@EXPECT_ERR E603 1
+@END
+
+@TEST err_E604_unknown_mnemonic
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    bogusop a0, a1
+}
+@output "out.bin" app
+@EXPECT_ERR E604 2
+@END
+
+@TEST err_E605_invalid_operands
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    add a0, a1
+}
+@output "out.bin" app
+@EXPECT_ERR E605 2
+@END
+
+@TEST err_E606_unaligned_insn_pc
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @u8 0x01
+    nop
+}
+@output "out.bin" app
+@EXPECT_ERR E606 3
+@END
+
+@TEST err_E607_rvc_in_norvc
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @norvc {
+        c.nop
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E607 3
+@END
+
+@TEST err_E608_branch_out_of_range
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    beq zero, zero, far
+    @fill 4096, 0
+    far:
+        nop
+}
+@output "out.bin" app
+@EXPECT_ERR E608 2
+@END
+
+@TEST err_E609_imm_out_of_range
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @u8 256
+}
+@output "out.bin" app
+@EXPECT_ERR E609 2
+@END
+
+@TEST err_E610_crc32_target_not_in_output
+@LEVEL core
+@FILE main.mw
+other @at 0x1000 { @u32 1 }
+app @at 0 {
+    @crc32 other
+}
+@output "out.bin" app
+@EXPECT_ERR E610 3
+@END
+
+@TEST err_E611_nested_crc32
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    inner {
+        @crc32 payload
+        payload { @u32 1 }
+    }
+    @crc32 inner
+}
+@output "out.bin" app
+@EXPECT_ERR E611 6
+@END
+
+# --- @line diagnostic remapping ---
+
+@TEST err_line_directive_remap
+@LEVEL core
+@FILE main.mw
+@line 100 "virtual_src.mw"
+app @at 0 {
+    @u8 300
+}
+@output "out.bin" app
+@EXPECT_ERR E609 101 virtual_src.mw
+@END

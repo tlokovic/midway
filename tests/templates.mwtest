@@ -1,0 +1,157 @@
+# Midway Core Conformance Suite: @tmpl/@inst, @if/@elif/@else & Recursion
+
+@TEST tmpl_basic_splice_and_hermetic_scoping
+@LEVEL core
+@FILE main.mw
+// Tests 0-arg and multi-arg @tmpl, anonymous { ... } helper for repeatability,
+// definition-site free variable capture, and caller-side argument resolution.
+lib {
+    @const BASE = 0x10
+
+    @tmpl zero_arg() {
+        @u8 0x5A
+    }
+
+    @tmpl emit_pair(val, tag) {
+        {
+            inner:
+                @u8 BASE + val      // BASE resolves to lib::BASE (0x10), not caller's!
+                @text tag
+                @u16 inner
+        }
+    }
+}
+
+@tmpl capture_pc(p, fwd) {
+    @u16 p
+    @u16 fwd
+}
+
+app @at 0x1000 {
+    @const BASE = 0x99              // must NOT shadow lib::BASE inside emit_pair
+    @inst lib::zero_arg()           // 0x1000: 1 byte
+    @inst lib::emit_pair(1, "A")    // 0x1001: 4 bytes
+    @inst lib::emit_pair(2, "B")    // 0x1005: 4 bytes
+    @inst capture_pc(@pc, end_lbl)  // 0x1009: @pc=0x1009, end_lbl=0x100D
+    end_lbl:
+    @u16 end_lbl                    // 0x100D: 0x100D
+}
+
+@output "out.bin" app
+@EXPECT_HEX out.bin
+5A                          // zero_arg()
+11 41 01 10                 // emit_pair(1, "A") at 0x1001
+12 42 05 10                 // emit_pair(2, "B") at 0x1005
+09 10 0D 10                 // capture_pc(@pc=0x1009, end_lbl=0x100D)
+0D 10                       // end_lbl
+@END
+
+@TEST if_elif_else_and_untaken_skip
+@LEVEL core
+@FILE main.mw
+// Tests @if/@elif/@else (same-line and next-line), no implicit scope creation,
+// top-level @if wrapping @output, and untaken branches skipped without error.
+@const MODE = 2
+
+@tmpl boom() {
+    @inst boom()
+    @u8 0
+}
+
+app @at 0 {
+    @if MODE == 1 {
+        @inst boom()                // untaken: must NOT expand
+        @u8 1 / 0                   // untaken: must NOT evaluate
+    } @elif MODE == 2 {
+        chosen:
+            @u8 0x22
+    }
+    @else {
+        @u8 0x33
+    }
+    @u8 chosen                      // 'chosen' belongs to app (no implicit scope)
+}
+
+@if MODE == 2 {
+    @output "out.bin" app
+}
+@EXPECT_HEX out.bin
+22 00                       // chosen=0x22 at offset 0, then @u8 chosen=0
+@END
+
+@TEST tmpl_tail_recursion_over_256
+@LEVEL core
+@FILE main.mw
+// Tests tail-call reuse: 300 iterations exceeds the 256 non-tail depth limit
+// and must succeed without E506.
+@tmpl repeat_byte(n, b) {
+    @if n > 0 {
+        @u8 b
+        @inst repeat_byte(n - 1, b)
+    }
+}
+
+app @at 0 {
+    @inst repeat_byte(300, 0xA5)
+    @u16 app::size
+}
+
+@output "out.bin" app
+@EXPECT_HEX out.bin
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 0..15
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 16..31
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 32..47
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 48..63
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 64..79
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 80..95
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 96..111
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 112..127
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 128..143
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 144..159
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 160..175
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 176..191
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 192..207
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 208..223
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 224..239
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 240..255
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 256..271
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5  // 272..287
+A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5 A5              // 288..299
+2E 01                                            // app::size = 302 (0x012E)
+@END
+
+@TEST tmpl_oaex_packaging_with_crc32
+@LEVEL core
+@FILE main.mw
+// Realistic OAEX v1 header template combining @tmpl, @displace, and @crc32.
+@tmpl oaex_v1(app, entry) {
+    @text "OAEX"
+    @u32 1
+    @u32 app::start
+    @u32 entry
+    @u32 app::size
+    @crc32 body
+    @fill 8, 0
+    body @displace app
+}
+
+prog @at 0x2001_0000 {
+    entry:
+        @text "123456789"
+}
+
+exe @at 0 {
+    @inst oaex_v1(prog, prog::entry)
+}
+
+@output "hello.exe" exe
+@EXPECT_HEX hello.exe
+4F 41 45 58                 // "OAEX"
+01 00 00 00                 // version = 1
+00 00 01 20                 // load_addr = 0x2001_0000
+00 00 01 20                 // entry = 0x2001_0000
+09 00 00 00                 // size = 9
+26 39 F4 CB                 // CRC32("123456789") = 0xCBF43926
+00 00 00 00 00 00 00 00     // reserved (8 bytes)
+31 32 33 34 35 36 37 38 39  // body
+@END

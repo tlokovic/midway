@@ -1,0 +1,92 @@
+# Midway Core Conformance Suite: Multi-File @import, Deduplication & Cycles
+
+@TEST import_basic_and_hermetic_aliases
+@LEVEL core
+@FILE main.mw
+// Relative import from subdirectory; local alias 'm' is hermetic.
+m @import "lib/math.mw"
+
+app @at 0x1000 {
+    @u32 m::MAGIC
+    @place m::code
+}
+@output "out.bin" app
+@FILE lib/math.mw
+@const MAGIC = 0x12345678
+code @at ? {
+    @u16 0xABCD
+}
+@EXPECT_HEX out.bin
+78 56 34 12                 // m::MAGIC
+CD AB                       // m::code
+@END
+
+@TEST import_diamond_singleton_dedup
+@LEVEL core
+@FILE main.mw
+// Diamond import: main -> a -> shared and main -> b -> shared.
+// shared::code is a singleton; placing it once resolves both paths.
+a @import "a.mw"
+b @import "b.mw"
+
+app @at 0x2000 {
+    @place a::s_code
+    @u32 a::s_code::lbl
+    @u32 b::s_code::lbl
+    @u32 a::VAL + b::VAL
+}
+@output "out.bin" app
+@FILE a.mw
+s @import "sub/shared.mw"
+s_code @use s::code
+@const VAL = s::X + 1
+@FILE b.mw
+sh @import "./sub/../sub/shared.mw"
+s_code @use sh::code
+@const VAL = sh::X + 2
+@FILE sub/shared.mw
+@const X = 10
+code @at ? {
+    lbl:
+        @u32 0xFEEDFACE
+}
+@EXPECT_HEX out.bin
+CE FA ED FE                 // shared::code::lbl at 0x2000
+00 20 00 00                 // a::s_code::lbl = 0x2000
+00 20 00 00                 // b::s_code::lbl = 0x2000
+17 00 00 00                 // (10+1) + (10+2) = 23 = 0x17
+@END
+
+@TEST import_cyclic_consts_and_templates
+@LEVEL core
+@FILE main.mw
+// Cyclic @import (a.mw <-> b.mw) with cross-module @const and mutual @tmpl recursion.
+a @import "a.mw"
+
+app @at 0 {
+    @u8 a::A_VAL
+    @inst a::ping(4)
+}
+@output "out.bin" app
+@FILE a.mw
+b @import "b.mw"
+@const A_VAL = b::B_BASE + 5
+@tmpl ping(n) {
+    @if n > 0 {
+        @u8 n
+        @inst b::pong(n - 1)
+    }
+}
+@FILE b.mw
+a @import "a.mw"
+@const B_BASE = 10
+@tmpl pong(n) {
+    @if n > 0 {
+        @u8 0x80 | n
+        @inst a::ping(n - 1)
+    }
+}
+@EXPECT_HEX out.bin
+0F                          // a::A_VAL = 15
+04 83 02 81                 // ping(4) -> pong(3) -> ping(2) -> pong(1) -> ping(0)
+@END
