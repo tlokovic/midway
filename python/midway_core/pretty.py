@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from .parser import (
     AlignStmt,
+    AssertStmt,
     BinaryExpr,
     BitsStmt,
     ConstStmt,
@@ -209,6 +210,13 @@ def emit_expanded_module(asm: Assembler, mod: Scope) -> str:
                 lines.append(f"{pad}{st.name}:")
             elif isinstance(st, AlignStmt):
                 lines.append(f"{pad}@align {format_expr(st.expr, env)}")
+            elif isinstance(st, AssertStmt):
+                if st.message is not None:
+                    lines.append(
+                        f"{pad}@assert {format_expr(st.expr, env)}, {format_expr(st.message, env)}"
+                    )
+                else:
+                    lines.append(f"{pad}@assert {format_expr(st.expr, env)}")
             elif isinstance(st, DataStmt):
                 vals = ", ".join(format_expr(v, env) for v in st.values)
                 lines.append(f"{pad}{st.directive} {vals}")

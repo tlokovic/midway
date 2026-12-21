@@ -12,6 +12,7 @@ from .errors import MidwayError, SourceLoc
 from .lexer import tokenize
 from .parser import (
     AlignStmt,
+    AssertStmt,
     BinaryExpr,
     BitsStmt,
     ConstStmt,
@@ -226,6 +227,7 @@ class Assembler:
         self.modules: dict[str, Scope] = {}  # normalized abs path -> root Scope
         self.module_order: list[Scope] = []
         self.outputs: list[tuple[OutputStmt, LexicalEnv, Path]] = []
+        self.assertions: list[tuple[AssertStmt, LexicalEnv, int | None]] = []
         self.incbin_files: list[Path] = []
         self.expansion_steps = 0
 
@@ -280,6 +282,17 @@ class Assembler:
         # Pass C1: Layout & Sizing of all anchored scopes
         for mod in self.module_order:
             self._layout_namespace_children(mod)
+
+        # Pass C1.5: Evaluate compile-time @assert directives
+        for st, env, pc in self.assertions:
+            msg_text: str | None = None
+            if st.message is not None:
+                raw_msg = self._eval_str(st.message, env, st.loc, directive="@assert")
+                msg_text = raw_msg.decode("cp437", errors="replace")
+            val = self._eval_expr(st.expr, env, tier="final", pc=pc)
+            assert val is not None
+            if val == 0:
+                raise MidwayError("E614", st.loc, msg_text)
 
         # Pass C2: Emit all @output targets & patch @crc32
         emitted: dict[Path, bytes] = {}
@@ -645,6 +658,10 @@ class Assembler:
                     out.append(ElabStmt(st, work_env))
                     continue
 
+                if isinstance(st, AssertStmt):
+                    out.append(ElabStmt(st, work_env))
+                    continue
+
                 if isinstance(st, IfStmt):
                     taken_body: tuple[Stmt, ...] | None = None
                     for br in st.branches:
@@ -822,6 +839,9 @@ class Assembler:
     # --- Pass C1: Layout & Sizing ---
 
     def _layout_namespace_children(self, ns: Scope) -> None:
+        for es in ns.elab_stmts:
+            if isinstance(es.stmt, AssertStmt):
+                self.assertions.append((es.stmt, es.env, None))
         for ch in ns.children:
             if ch.kind == "namespace":
                 self._layout_namespace_children(ch)
@@ -897,6 +917,10 @@ class Assembler:
                 sym = scope.members[st.name]
                 assert isinstance(sym, LabelSym)
                 sym.addr = scope.pc
+                continue
+
+            if isinstance(st, AssertStmt):
+                self.assertions.append((st, env, scope.pc))
                 continue
 
             if isinstance(st, ScopeStmt):
@@ -1327,7 +1351,8 @@ class Assembler:
                 if allow_nonpure:
                     return None
                 raise MidwayError("E502", expr.loc, "@pc is not a pure constant")
-            assert pc is not None
+            if pc is None:
+                raise MidwayError("E202", expr.loc, "@pc is only valid in a layout scope")
             return _s64(pc)
 
         if isinstance(expr, PathExpr):

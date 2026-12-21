@@ -42,6 +42,7 @@ identical output (`help midway-plus`). Normative error codes referenced as
         @u32      @i32      @text     @bits     @bits_msb @incbin   @fill
         @const    @place    @displace @tmpl     @inst     @if       @elif
         @else     @use      @crc32    @output   @import   @line     @pc
+        @assert
     - Reserved words: lowercase RISC-V mnemonics (including dotted forms
       such as fence.i, c.addi, and lr.w.aqrl, which are lexed as instruction
       mnemonics rather than general identifiers), register names
@@ -64,7 +65,7 @@ identical output (`help midway-plus`). Normative error codes referenced as
       Unterminated or multi-byte is [E102].
     - String literals: double-quoted CP437 byte sequence ("hello\n";
       unterminated is [E101]). Valid in @text "..." (raw bytes with NO
-      automatic NUL terminator), @bits/@bits_msb "...",
+      automatic NUL terminator), @bits/@bits_msb "...", @assert message,
       @incbin/@import/@output/@line paths, and @tmpl args.
 
 3. SCOPES, NAMESPACES & NAME RESOLUTION
@@ -202,7 +203,7 @@ identical output (`help midway-plus`). Normative error codes referenced as
         @const, @tmpl, @use.
       Any scope (namespace, anchored, or pending)
         [name] { ... }, @inst (when expanded items are legal at that site),
-        @if/@elif/@else, @line.
+        @if/@elif/@else, @assert, @line.
       namespace only
         name @at ? { ... }.
       namespace or anchored only
@@ -404,7 +405,8 @@ identical output (`help midway-plus`). Normative error codes referenced as
          in layout-affecting directives (@at, @align, @fill count).
       3. Final expressions: any compile-time expression, including forward
          references to labels, @const, and resolved scope properties anywhere
-         in the program. Valid in instruction operands and @u8..@i32 data.
+         in the program. Valid in instruction operands, @u8..@i32 data, and
+         @assert.
 
   6.3 Operators & Precedence (Highest to Lowest)
     1.  Primary: literals, @pc, identifiers / '::' paths, (expr)
@@ -419,6 +421,26 @@ identical output (`help midway-plus`). Normative error codes referenced as
     10. Logical AND: '&&' (short-circuiting -> 1/0)
     11. Logical OR: '||' (short-circuiting -> 1/0)
     12. Ternary: 'cond ? a : b' (right-associative, short-circuiting)
+
+  6.4 Compile-Time Assertions (@assert)
+    @assert <expr>
+    @assert <expr>, "<message>"
+
+    - Emits zero bytes and introduces no symbols. Valid in any scope
+      (namespace/top-level, anchored, or pending), including inside
+      @if/@elif/@else and @tmpl.
+    - <expr> is a final expression (Section 6.2) evaluated after layout
+      completes and before @output emission: 0 fails with [E614], non-zero
+      passes. In a layout scope, @pc captures the site's pc during layout
+      (@pc is invalid in a namespace).
+    - Optional "<message>" accepts a string literal or a @tmpl parameter
+      bound to one; when present, it is appended as non-normative detail to
+      the [E614] diagnostic.
+    - Untaken @if branches and unresolved (@at ?, unplaced) scopes are
+      skipped without evaluating @assert. Resolved virtual scopes and
+      imported namespaces are evaluated. Inside a @displaced scope, @assert
+      evaluates once in the scope's logical address space (assert effective
+      addresses externally via the displacement alias).
 
 7. INSTRUCTIONS, LABELS & DATA DIRECTIVES
 -----------------------------------------

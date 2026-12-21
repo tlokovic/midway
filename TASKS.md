@@ -151,22 +151,40 @@ and validated on a small vertical slice of real Oasis32 targets.
   - Add a temporary dedicated CMake target (`oasis32_bios_norelax`) building
     the `gas`/`ld` BIOS with `-march=rv32ima_zifencei -Wl,--no-relax` without
     modifying `oasis32_bios`.
-- [ ] **Oasis32 BIOS bit-identical Core port (Validation Interregnum):**
+- [x] **Oasis32 BIOS bit-identical Core port (Validation Interregnum):**
   - Port `Oasis32/internal/bios/` to Midway Core `.mw` modules (Flash XIP at
     `0x1000_0000`, virtual USB DPRAM / Scratchpad Banks 8/9 scopes, `@norvc`
     vectored `mtvec`, `Xh3irq` CSRs `meiea`/`meinext`, Core 1 HSTX scanline
     compositor, visual-bitmap CP437 font, and `@incbin` boot background).
-  - Statically verify **bit-for-bit identity** of the raw Flash binary against
-    `oasis32_bios_norelax` (matching section order), proving both the manual
-    port and `mw_core` without distorting Midway Core to mimic GNU RVC/linker
-    relaxation.
-    - *Breadcrumbs:* Under `--no-relax`, `gas` pads `.balign` inside `.text`
-      with `nop` (`13 00 00 00`) whereas Midway `@align` zero-pads (`00 00 00 00`)
-      — watch section boundaries when diffing.
-  - Flash `bios_mw.uf2` to real Oasis32 hardware and verify full boot, DVI/HSTX
-    video, keyboard/mouse, serial OAXF, and SD/DOS boot. *(DOS utilities,
-    libraries, and demos wait for Stage 2 so they are ported once directly into
-    Midway Plus.)*
+  - Statically verified **bit-for-bit identity** across all 60,808 bytes
+    against `oasis32_bios_norelax` (`bios_mw.bin` is 24 B smaller due to 6
+    GAS cross-section branch relaxations; expanding those 6 sites gives 0
+    byte diffs).
+  - Flashed `bios_mw.uf2` to real Oasis32 hardware and verified full boot,
+    DVI/HSTX video, keyboard/mouse, serial OAXF, SD write, and `hardware_demo`.
+- [x] **Midway Core `@assert` directive (Spec, Conformance Tests & Python):**
+  - Spec out compile-time `@assert <expr>[, "<msg>"]` (replacing `ld`'s
+    `ASSERT(...)`) in `helpfiles/midway-core.txt`, `helpfiles/midway-errors.txt`,
+    and `errors.txt` with dedicated `[E614]` (`Compile-time assertion failed
+    (@assert)`):
+    - Syntax: `@assert <expr>` or `@assert <expr>, "<msg>"` (message accepts a
+      string literal or string-bound `@tmpl` parameter; appended as non-normative
+      detail on failure). Emits 0 bytes, introduces no symbols.
+    - Placement: any scope (namespace/top-level, anchored, pending), plus inside
+      `@if`/`@elif`/`@else` and `@tmpl`.
+    - Expression tier & timing: Final expression (Tier 3), evaluated after Pass C1
+      (layout) and before Pass C2 (`@output` emission); `0` = fail, non-zero =
+      pass. Inside layout scopes, `@pc` captures the site's `pc` during Pass C1
+      (invalid in namespaces).
+    - Scope resolution: untaken `@if` branches and unplaced `@at ?` scopes are
+      skipped; resolved virtual scopes and imported namespaces are evaluated;
+      inside a `@displace`d scope, `@assert` evaluates once in logical space.
+  - Add `.mwtest` conformance tests (`tests/assert.mwtest`) covering passing/
+    failing assertions, optional messages, `@pc` and forward scope-size bounds,
+    `@if`/`@tmpl`, virtual/unresolved/`@displace`d scopes, and `[E614]`/eval errors.
+  - Implement in `python/midway_core/` and replace the no-op `@fill (...)*0`
+    boot-window guard in `Oasis32/internal/bios/src/bios_mw.mw` with
+    `@assert`.
 
 ---
 
@@ -245,9 +263,20 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
   Oasis32; evaluate whether opt-in RVC auto-compression is also worthwhile for
   hand-written Core assembly (beyond `@fn` codegen's direct `c.*` emission).
 - [ ] **Spec ergonomics follow-ups (evaluate during Stage 2):**
-  - Decide whether RV32 mnemonics (`sub`, `sh`, `or`, `and`, etc.) need to be
-    globally reserved in outer declaration positions, or only registers/CSRs
-    (registers must stay reserved so `@tmpl` register arguments remain
-    unambiguous).
+  - Decide whether RV32 mnemonics and CSR names (`sub`, `sh`, `or`, `mtvec`,
+    etc.) need to be globally reserved in outer declaration positions, or
+    only registers (registers must stay reserved so `@tmpl` register
+    arguments remain unambiguous).
   - Decide whether a NUL-terminated Core string directive (e.g. `@cstr`) is
     worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
+- [ ] **Post-interregnum BIOS cleanups (when ready):**
+  - Remove the temporary `oasis32_bios_norelax` target in
+    `Oasis32/internal/bios/CMakeLists.txt` (and `NO_RELAX` option in
+    `cmake/oasis32.cmake`) once bit-comparison is no longer needed.
+  - Optional BIOS `.mw` modernization (now that exact GAS section ordering is
+    no longer required): colocate module rodata with code, wrap routines in
+    per-function `{ ... }` scopes, reference virtual `dpram`/`scratch9`
+    labels directly, and (after Stage 2) migrate high-level BIOS modules
+    (`bootloader`, `oaxf_rx`, `main`, `input`, `sd`, `sd_csd`, `text`) to
+    `@fn` while keeping `boot`, `abi_dispatch`, and Core 1 `video` hot loops
+    in Core/`@asm_fn`.

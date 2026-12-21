@@ -67,6 +67,7 @@ E610 @crc32 target scope is not emitted in the same @output file
 E611 Self-referential or nested @crc32 is not allowed
 E612 Included binary file (@incbin) not found or unreadable
 E613 Invalid @bits/@bits_msb bitmap string (bad char or length)
+E614 Compile-time assertion failed (@assert)
 
 # --- E7xx: Types, @struct, @type, @static & Typed @const (Midway Plus) ---
 E701 Unknown type name

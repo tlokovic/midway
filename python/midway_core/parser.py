@@ -221,6 +221,13 @@ class DisplaceStmt(Stmt):
 
 
 @dataclass(frozen=True)
+class AssertStmt(Stmt):
+    expr: Expr
+    message: Expr | None
+    loc: SourceLoc
+
+
+@dataclass(frozen=True)
 class OutputStmt(Stmt):
     outfile: bytes
     target: PathExpr
@@ -379,6 +386,15 @@ class Parser:
                 expr = self.parse_expr()
                 self.expect_stmt_end()
                 return AlignStmt(expr, tok.loc)
+            if d == "@assert":
+                self.advance()
+                expr = self.parse_expr()
+                msg: Expr | None = None
+                if self.peek().kind == "COMMA":
+                    self.advance()
+                    msg = self.parse_expr()
+                self.expect_stmt_end()
+                return AssertStmt(expr, msg, tok.loc)
             if d in ("@u8", "@i8", "@u16", "@i16", "@u32", "@i32"):
                 self.advance()
                 vals = [self.parse_expr()]

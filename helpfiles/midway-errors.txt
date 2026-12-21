@@ -76,6 +76,7 @@ MIDWAY CORE: E6xx EXPRESSIONS, RV32 INSTRUCTIONS, DATA & @crc32
   E611  Self-referential or nested @crc32 is not allowed
   E612  Included binary file (@incbin) not found or unreadable
   E613  Invalid @bits/@bits_msb bitmap string (bad char or length)
+  E614  Compile-time assertion failed (@assert)
 
 MIDWAY PLUS: E7xx TYPES, @struct, @type, @static & TYPED @const
 ---------------------------------------------------------------

@@ -1,0 +1,267 @@
+# Midway Core conformance tests: @assert compile-time assertions
+
+@TEST assert_basic_scopes_and_forward_refs
+@LEVEL core
+@FILE main.mw
+@const LIMIT = 16
+// Top-level namespace assertions (pure, negative truthy, forward scope props)
+@assert 1
+@assert -1, "negative non-zero is truthy"
+@assert img::size == 8, "forward scope size check"
+@assert img::end == 0x1008
+@assert img::size <= LIMIT
+@assert (img::end_lbl - img::start_lbl) == 4
+
+ns {
+    @assert img::start == 0x1000
+    @assert LIMIT == 16, "nested namespace assert"
+}
+
+img @at 0x1000 {
+    @assert @pc == 0x1000, "initial pc"
+    @assert (end_lbl - @pc) == 4, "forward label ref from layout @assert"
+    start_lbl:
+    @u32 0x11223344
+    end_lbl:
+    @assert @pc == 0x1004
+    @assert (@pc & 3) == 0
+    @u32 0x55667788
+    @assert @pc == 0x1008
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+44 33 22 11              // @assert emits zero bytes
+88 77 66 55
+@END
+
+@TEST assert_if_tmpl_virtual_unresolved_and_import
+@LEVEL core
+@FILE main.mw
+lib @import "lib.mw"
+
+@tmpl check_aligned(n, msg) {
+    @assert (@pc & (n - 1)) == 0, msg
+}
+
+// Unplaced @at ? scope: @assert is skipped without error
+unused @at ? {
+    @assert 0, "must not fire when unplaced"
+    @u32 0
+}
+
+// Placed @at ? scope: @assert is evaluated at placed address
+placed @at ? {
+    @assert @pc == 0x2004
+    @u32 0xAABBCCDD
+}
+
+// Resolved virtual scope (not in @output): @assert IS evaluated
+vram @at 0x2000_0000 {
+    @fill 16, 0
+    @assert @pc == 0x2000_0010
+}
+@assert vram::size == 16
+
+img @at 0x2000 {
+    @if 0 {
+        @assert 0, "untaken branch must not fire"
+    } @else {
+        @inst check_aligned(4, "must be 4-byte aligned")
+    }
+    @u32 lib::LIB_MAGIC
+    @place placed
+}
+@output "out.bin" img
+@FILE lib.mw
+@const LIB_MAGIC = 0xAA
+@assert LIB_MAGIC == 0xAA, "imported namespace assert passes"
+@EXPECT_HEX out.bin
+AA 00 00 00
+DD CC BB AA
+@END
+
+@TEST assert_displaced_logical_vs_effective
+@LEVEL core
+@FILE main.mw
+payload @at 0x2001_0000 {
+    @assert @pc == 0x2001_0000, "logical pc inside displaced scope"
+    @u32 0x01020304
+    lbl:
+    @assert lbl == 0x2001_0004
+    @u32 0x05060708
+}
+
+pkg @at 0 {
+    @u32 0xCAFEBABE
+    body @displace payload
+    body2 @displace payload
+    // Effective addresses asserted externally through displacement aliases
+    @assert body::start == 4
+    @assert body::lbl == 8
+    @assert body::end == 12
+    @assert body2::start == 12
+    @assert body2::lbl == 16
+}
+@assert payload::start == 0x2001_0000
+@assert pkg::body::start == 4
+@output "out.bin" pkg
+@EXPECT_HEX out.bin
+BE BA FE CA
+04 03 02 01
+08 07 06 05
+04 03 02 01
+08 07 06 05
+@END
+
+@TEST assert_fail_top_level_e614
+@LEVEL core
+@FILE main.mw
+@assert 0
+img @at 0 {
+    @u32 0
+}
+@output "out.bin" img
+@EXPECT_ERR E614 1
+@END
+
+@TEST assert_fail_with_msg_e614
+@LEVEL core
+@FILE main.mw
+img @at 0 {
+    @u32 0
+}
+@assert 1 == 2, "one must equal two"
+@output "out.bin" img
+@EXPECT_ERR E614 4
+@END
+
+@TEST assert_fail_layout_scope_size_e614
+@LEVEL core
+@FILE main.mw
+img @at 0x1000 {
+    boot_window {
+        @u32 1
+        @u32 2
+    }
+    @assert boot_window::size <= 4, "boot_window exceeds 4 bytes"
+}
+@output "out.bin" img
+@EXPECT_ERR E614 6
+@END
+
+@TEST assert_fail_in_virtual_scope_e614
+@LEVEL core
+@FILE main.mw
+vram @at 0x2000_0000 {
+    @fill 64, 0
+    @assert @pc <= 0x2000_0020, "vram overflow"
+}
+img @at 0 {
+    @u32 0
+}
+@output "out.bin" img
+@EXPECT_ERR E614 3
+@END
+
+@TEST assert_fail_in_placed_pending_e614
+@LEVEL core
+@FILE main.mw
+frag @at ? {
+    @assert @pc == 0x1000
+    @u32 0
+}
+img @at 0x2000 {
+    @place frag
+}
+@output "out.bin" img
+@EXPECT_ERR E614 2
+@END
+
+@TEST assert_fail_in_imported_module_e614
+@LEVEL core
+@FILE main.mw
+lib @import "lib.mw"
+img @at 0 {
+    @u32 lib::X
+}
+@output "out.bin" img
+@FILE lib.mw
+@const X = 5
+@assert X == 6, "bad constant in lib"
+@EXPECT_ERR E614 2 lib.mw
+@END
+
+@TEST assert_fail_in_tmpl_e614
+@LEVEL core
+@FILE main.mw
+@tmpl must_fit(actual, limit, msg) {
+    @assert actual <= limit, msg
+}
+img @at 0 {
+    @u32 1, 2, 3
+}
+@inst must_fit(img::size, 8, "too big")
+@output "out.bin" img
+@EXPECT_ERR E614 2
+@END
+
+@TEST assert_err_pc_in_namespace_e202
+@LEVEL core
+@FILE main.mw
+@assert @pc == 0
+img @at 0 {
+    @u32 0
+}
+@output "out.bin" img
+@EXPECT_ERR E202 1
+@END
+
+@TEST assert_err_unresolved_ref_e305
+@LEVEL core
+@FILE main.mw
+unused @at ? {
+    @u32 0
+}
+@assert unused::size == 4
+img @at 0 {
+    @u32 0
+}
+@output "out.bin" img
+@EXPECT_ERR E305 4
+@END
+
+@TEST assert_err_bad_msg_literal_e200
+@LEVEL core
+@FILE main.mw
+@assert 1, 42
+img @at 0 {
+    @u32 0
+}
+@output "out.bin" img
+@EXPECT_ERR E200 1
+@END
+
+@TEST assert_err_bad_msg_tmpl_param_e505
+@LEVEL core
+@FILE main.mw
+@tmpl check(m) {
+    @assert 1, m
+}
+@inst check(123)
+img @at 0 {
+    @u32 0
+}
+@output "out.bin" img
+@EXPECT_ERR E505 4
+@END
+
+@TEST assert_err_div_zero_e602
+@LEVEL core
+@FILE main.mw
+@assert (1 / 0) == 0
+img @at 0 {
+    @u32 0
+}
+@output "out.bin" img
+@EXPECT_ERR E602 1
+@END

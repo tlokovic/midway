@@ -36,6 +36,7 @@ _CORE_DIRECTIVES = frozenset(
         "@import",
         "@line",
         "@pc",
+        "@assert",
     }
 )
 
