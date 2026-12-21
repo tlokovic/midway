@@ -1902,6 +1902,11 @@ class PlusCompiler:
         add_line: Any,
         emit_line_tag: Any,
     ) -> None:
-        from .fn_codegen import lower_fn_o0
+        if self.opt_level >= 1:
+            from .fn_codegen_o1 import lower_fn_o1
 
-        lower_fn_o0(self, sym, pad, multi, add_line, emit_line_tag)
+            lower_fn_o1(self, sym, pad, multi, add_line, emit_line_tag)
+        else:
+            from .fn_codegen import lower_fn_o0
+
+            lower_fn_o0(self, sym, pad, multi, add_line, emit_line_tag)

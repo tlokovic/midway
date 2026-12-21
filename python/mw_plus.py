@@ -51,9 +51,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--opt",
         type=int,
-        choices=(0,),
-        default=0,
-        help="Codegen optimization level (default: 0)",
+        choices=(0, 1),
+        default=1,
+        help="Codegen optimization level (0=baseline oracle, 1=compact default)",
     )
     parser.add_argument(
         "--depfile",

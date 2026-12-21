@@ -1095,6 +1095,14 @@ def main(argv: list[str] | None = None) -> int:
             ok, detail = run_test(
                 tc, cmd_override, check_expanded=not args.no_check_expanded
             )
+            # Permanent -O0 differential oracle: run positive @LEVEL plus tests under both -O0 and -O1
+            if ok and cmd_override is None and tc.level == "plus" and tc.expect_err is None:
+                ok0, detail0 = run_test(
+                    tc, [*_DEFAULT_PLUS, "--opt", "0"], check_expanded=False
+                )
+                if not ok0:
+                    ok = False
+                    detail = f"  [--opt 0 oracle failed]\n{detail0}"
             if ok:
                 passed += 1
                 if args.verbose:
