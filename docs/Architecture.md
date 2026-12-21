@@ -39,9 +39,11 @@ without holding full source text or a whole-program AST in RAM.
   reached transitively via `@place`, seeking/re-streaming their source inline),
   resolving `@at`/`@align`, `@place`/`@displace`/`@inst`, layout-time
   expressions, `@crc32` 4-byte reservations, and instruction byte sizes.
-  Unresolved `@at ?` scopes are skipped. In v1, forward/non-layout-time `li`
-  immediates always use a fixed 2-instruction width (`lui` + `addi`) for
-  bit-for-bit determinism across implementations.
+  Unresolved `@at ?` scopes are skipped. Initial Stage 1 bring-up uses a fixed
+  2-instruction width (`lui` + `addi`) for forward/non-layout-time `li`
+  immediates; later, Pass C1 can add monotonic shrinking (start pessimistic,
+  only shrink to a fixed point) identically across Python and Oasis32 so
+  self-hosting remains bit-for-bit identical.
 * **Pass C2 (Emission & Patching):** Emits final bytes for every `@output`
   target, resolves all final expressions (reporting `[E305]` on any reference
   from a resolved scope into an unresolved scope), writes 4 placeholder zero

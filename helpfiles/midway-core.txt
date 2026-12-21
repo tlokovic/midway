@@ -456,10 +456,11 @@ identical output (`help midway-plus`). Normative error codes referenced as
           (no silent branch relaxation); out-of-range immediates are [E609].
         * Emitting an instruction at an unaligned (odd) pc is a fatal error
           [E606] (use explicit @align 2 or @align 4).
-        * When li's immediate is not known at layout time (e.g. a forward
-          reference), v1 ALWAYS emits the fixed 2-instruction width
-          (lui + addi) with no implicit shrinking, ensuring 100% bit-for-bit
-          determinism across implementations.
+        * When li's immediate is known at layout time, it uses the canonical
+          minimal 1- or 2-instruction expansion above. When its immediate is
+          a forward (non-layout-time) reference, an implementation emits a
+          valid 1- or 2-instruction expansion (either fixed 2-instruction
+          lui + addi or monotonic shrinking to a fixed point).
 
   7.2 Labels
     'label:' defines a point address at the current pc inside the active

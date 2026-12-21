@@ -68,7 +68,7 @@ Following the spec-first discipline proven on `itty`, augmented with an independ
 
 ## 6. Implementation Notes & Optional Future Extensions
 
-* **`RV32C` & pseudo-instruction relaxation:** In v1, forward/non-layout-time `li` immediates are pinned to a fixed 2-instruction width (`lui` + `addi`) for bit-for-bit determinism across implementations. Any future monotonic shrinking mode would need to be opt-in or specified identically across all implementations.
+* **`RV32C` & pseudo-instruction relaxation:** Initial Stage 1 bring-up starts with fixed pessimistic 2-instruction width (`lui` + `addi`) on forward `li` references, and can enable monotonic shrinking (start pessimistic, only shrink to a fixed point) later across both Python and Oasis32 without changing the language specification.
 * **Codegen optimization trajectory (target ~1.05×–1.20× hand-written `RV32IMAC` size for DOS's 64 KB budget):** Implementation may start with a simpler stack-oriented evaluator in v1 and layer in these compact, TPA-friendly optimizations (~500–600 LOC total, no SSA/IR required):
   1. **Register-pinned locals & `t0–t6` expression stack (~45–55% savings):** Pin non-address-taken scalar `let`s and params directly in registers (`a0–a7`/`t0–t6` for leaf `@fn`s -> zero stack frame; `s0–s11` for non-leaf `@fn`s), spilling to stack slots only for `&x`, structs/arrays, or register overflow.
   2. **Direct `RV32C` (`c.*`) emission from `@fn` codegen (~25–30% savings):** Emit explicit 16-bit `c.mv`, `c.li`, `c.addi`, `c.lwsp`, `c.swsp`, `c.lw`/`c.sw`, `c.beqz`/`c.bnez`, `c.j`, `c.jr` whenever operands fit (respecting enclosing `@norvc`), prioritizing `s0–s1` and `a0–a5` (`x8–x15` prime registers) when pinning locals.

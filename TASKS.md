@@ -55,8 +55,10 @@ and validated on a small vertical slice of real Oasis32 targets.
   `E101–E812` normative code list in `helpfiles/midway-errors.txt` from
   `Oasis32/docs/future/MidwaySpec.md` v0.4 so `midway/helpfiles/` is the
   single authoritative specification.
-  - Pin v1 forward/non-layout-time `li` sizing to a deterministic fixed
-    2-instruction width (`lui` + `addi`; no implicit shrinking).
+  - Allow either fixed 2-instruction `lui` + `addi` or monotonic shrinking
+    for forward/non-layout-time `li` in the spec (starting with fixed width
+    in Stage 1 bring-up, with monotonic shrinking planned before DOS 64 KB
+    optimization).
   - Create `midway/docs/` for non-normative implementation notes and planning
     supplements, starting with the Reference Compilation Strategy appendix
     (`midway/docs/Architecture.md`), toward fully migrating
