@@ -99,10 +99,25 @@ and validated on a small vertical slice of real Oasis32 targets.
     `@crc32` back-patching, and `errors.txt` diagnostic formatting.
   - Pass 100% of Midway Core `.mwtest` suites.
 - [ ] **Oasis32 vertical-slice validation:**
-  - Author reusable Oasis32 Core modules (`oaex.mw`, `oa32.mw`, `bios.mw`,
-    `dos.mw`) and port 2–3 real targets (one tiny DOS exe such as `echo`/`cat`,
-    one pure library + unit test such as `lib/rand`, and one `.oasis32-boot`
-    target) wired through CMake, verifying binaries on real Oasis32 hardware.
+  - **Repo & coexistence conventions (settled):**
+    - Layered sibling-repo DAG (no circular build dependency): `midway/python/`
+      is a standalone host build tool (zero Oasis32 deps); `Oasis32` locates
+      `../midway` via an optional `MIDWAY_DIR` CMake cache variable and owns
+      Oasis32's public Midway ABI/packaging modules under
+      `Oasis32/include/midway/` (`oaex.mw`, `oa32.mw`, `bios.mw`, `dos.mw`).
+    - Coexisting `.mw` implementations live alongside `.S` files in the same
+      component directory (retiring `gas`/`ld` later just deletes `.S`/`.h`).
+    - Add CMake helper(s) in `Oasis32/cmake/` invoking `mw_core.py` directly
+      to `.oasis32-exe`/`.oasis32-boot` and wiring `send_<target>` OAXF
+      targets; use a `_mw` suffix during coexistence (e.g.
+      `echo_mw-oasis32-exe` / `send_echo_mw-oasis32-exe`) so `gas`/`ld` and
+      Midway targets build and deploy independently (auto-visible in
+      `oasis_term` under `[Oasis32]`).
+  - Author reusable Oasis32 Core modules in `Oasis32/include/midway/`
+    (`oaex.mw`, `oa32.mw`, `bios.mw`, `dos.mw`) and port 2–3 real targets
+    (one tiny DOS exe such as `echo`/`cat`, one pure library + unit test such
+    as `lib/rand`, and one `.oasis32-boot` target) wired through CMake,
+    verifying binaries on real Oasis32 hardware.
 
 ---
 
@@ -146,6 +161,9 @@ and self-host on Oasis32.
   - Streaming OAFS multi-pass implementation using `lib/bufio` (single shared
     `oafs_disk` per writable volume) within the 392 KB TPA.
   - Package `/lib/midway/errors.txt` and `oasis32/helpfiles/midway-oasis32.txt`.
+  - Add `midway/oasis32/CMakeLists.txt` (mirroring `itty/oasis32/`) and
+    extend `Oasis32/tools/cmake_targets.py` (`discover_repos()`) so
+    `oasis_term` auto-discovers `[midway]` targets.
   - Run all Midway Core `.mwtest` suites natively on Oasis32 hardware.
 - [ ] **Native Midway Plus (`mwc`) & self-hosting bootstrap:**
   - Implement `mwc` lowering `.mw` -> `/tmp/<name>.core.mw` and chaining to
