@@ -195,15 +195,30 @@ Deliver a complete, conformant **Midway Plus** front-end in Python that lowers
 compact `RV32IMAC` code suitable for Oasis32 DOS's 64 KB resident budget.
 
 ### Tasks
-- [ ] **Midway Plus conformance suites & headless RV32IMAC test runner (`tests/`, `python/`):**
+- [x] **Headless `RV32IMAC` test runner & `.mwtest` execution directives (`python/rv32_sim.py`, `python/mw_test.py`, `tests/README.txt`):**
+  - Extend `.mwtest` format and `mw_test.py` with `@RUN <outfile> <load_addr> [<entry_addr>]`,
+    `@EXPECT_RET <i32_or_u32>`, and optional `@EXPECT_OUT` (combinable with
+    `@EXPECT_HEX`).
+  - Implement minimal pure-Python `RV32IMC` (+ `fence`/`fence.i` no-ops) CPU
+    runner (`python/rv32_sim.py`, **zero Oasis32 hardware/BIOS/DOS emulation**):
+    - Flat 64 KB zero-initialized RAM `[load_addr, load_addr + 0x10000)`
+      (auto-expanded if image > 32 KB), `sp = load_addr + ram_size`,
+      `ra = 0xFFFF_FFF0` return sentinel.
+    - Minimal output `ecall`s matching Oasis32 ABI: `0x0110` (`DOS_CONSOLE_PUTS`,
+      `a0 = cstr -> 0`) and `0x81` (`TEXT_PUTC`, `a0 = byte -> 0`).
+    - Strict ABI & safety traps: 16-byte `sp` alignment on `jal`/`jalr` calls
+      (`rd == ra`), `sp == initial_sp` and `s0–s11`/`gp`/`tp` callee-saved
+      sentinels on return, unaligned/OOB memory & fetch traps, unknown opcodes,
+      and instruction step limit (`1_000_000`).
+  - Add thorough self-tests assembling real `RV32IMC` binaries via `mw_core.py`
+    (verifying RV32I/M/C semantics, div-by-zero / `INT32_MIN / -1`, output
+    `ecall`s, and every ABI/memory trap).
+- [ ] **Midway Plus conformance suites (`tests/`):**
   - Author `tests/types.mwtest`, `tests/structs.mwtest`, `tests/fn.mwtest`,
     and `tests/plus_errors.mwtest` (covering `E7xx–E8xx`, `@sizeof`/`@alignof`
-    tier rules, ILP32 calling convention, and RV32 narrow-width arithmetic).
-  - Add a minimal, headless pure-Python `RV32IMAC` CPU runner (~250 LOC) to
-    `mw_test.py` strictly for executing portable `@LEVEL plus` compiler tests
-    (flat RAM + entry return / minimal test-harness `ecall`, enforcing 16-byte
-    `sp` alignment, `s0–s11`/`gp`/`tp` callee-saved sentinels, and unaligned/
-    OOB memory traps — **explicitly zero Oasis32 hardware/BIOS/DOS emulation**).
+    tier rules, ILP32 calling convention, and RV32 narrow-width arithmetic),
+    using canonical Oasis32 upper-TPA load address `0x2006_0000` for portable
+    execution tests so Stage 3 can run them natively on hardware.
 - [ ] **Python Midway Plus front-end (`python/`, `-O0` baseline):**
   - Lower `@type`, `@struct`, `@static`, typed `@const`, `@asm_fn`, and `@fn`
     to pure, readable Midway Core (`.core.mw`) with `@line` tags and

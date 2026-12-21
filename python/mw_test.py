@@ -28,6 +28,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from rv32_sim import SimTrap, run_rv32
+
 _HERE = Path(__file__).resolve().parent
 _DEFAULT_CORE = [sys.executable, str(_HERE / "mw_core.py")]
 _DEFAULT_PLUS = [sys.executable, str(_HERE / "mw_plus.py")]
@@ -47,6 +49,9 @@ _HARNESS_DIRECTIVES = (
     b"@FILE",
     b"@EXPECT_HEX",
     b"@EXPECT_ERR",
+    b"@EXPECT_RET",
+    b"@EXPECT_OUT",
+    b"@RUN",
     b"@END",
 )
 
@@ -74,6 +79,13 @@ class ExpectedErr:
 
 
 @dataclass
+class RunSpec:
+    outfile: str
+    load_addr: int
+    entry_addr: int | None = None
+
+
+@dataclass
 class TestCase:
     source_path: Path
     line_no: int
@@ -83,6 +95,9 @@ class TestCase:
     files: dict[str, bytes]
     expect_hex: list[ExpectedHex] = field(default_factory=list)
     expect_err: ExpectedErr | None = None
+    run_spec: RunSpec | None = None
+    expect_ret: int | None = None
+    expect_out: bytes | None = None
 
 
 def _strip_eol(line: bytes) -> bytes:
@@ -117,6 +132,18 @@ def _validate_rel_path(rel: str, path: Path, line_no: int) -> str:
     return norm
 
 
+def _parse_int_arg(raw: str, path: Path, line_no: int, label: str) -> int:
+    try:
+        return int(raw, 0)
+    except ValueError as exc:
+        raise ValueError(f"{path}:{line_no}: invalid {label} {raw!r}") from exc
+
+
+def _s32(v: int) -> int:
+    v &= 0xFFFFFFFF
+    return v - 0x100000000 if v >= 0x80000000 else v
+
+
 def parse_test_file(path: Path) -> list[TestCase]:
     raw_lines = path.read_bytes().splitlines(keepends=True)
     tests: list[TestCase] = []
@@ -146,8 +173,11 @@ def parse_test_file(path: Path) -> list[TestCase]:
         files: dict[str, bytearray] = {}
         expect_hex: list[ExpectedHex] = []
         expect_err: ExpectedErr | None = None
+        run_spec: RunSpec | None = None
+        expect_ret: int | None = None
+        expect_out: bytearray | None = None
 
-        mode: str | None = None  # "file" | "hex" | None
+        mode: str | None = None  # "file" | "file_hex" | "hex" | "out" | None
         cur_file: str | None = None
         cur_hex_out: str | None = None
         cur_hex_buf = bytearray()
@@ -276,6 +306,68 @@ def parse_test_file(path: Path) -> list[TestCase]:
                     i += 1
                     continue
 
+                if kw == b"@RUN":
+                    flush_hex()
+                    if run_spec is not None:
+                        raise ValueError(
+                            f"{path}:{i + 1}: multiple @RUN in test {name!r}"
+                        )
+                    parts = arg.split()
+                    if len(parts) not in (2, 3):
+                        raise ValueError(
+                            f"{path}:{i + 1}: @RUN expects '<outfile> <load_addr> [<entry_addr>]'"
+                        )
+                    rel = _validate_rel_path(parts[0], path, i + 1)
+                    load_addr = _parse_int_arg(parts[1], path, i + 1, "load_addr")
+                    if load_addr < 0 or load_addr > 0xFFFFFFFF:
+                        raise ValueError(
+                            f"{path}:{i + 1}: @RUN load_addr out of 32-bit range: {parts[1]!r}"
+                        )
+                    entry_addr: int | None = None
+                    if len(parts) == 3:
+                        entry_addr = _parse_int_arg(parts[2], path, i + 1, "entry_addr")
+                        if entry_addr < 0 or entry_addr > 0xFFFFFFFF:
+                            raise ValueError(
+                                f"{path}:{i + 1}: @RUN entry_addr out of 32-bit range: {parts[2]!r}"
+                            )
+                    run_spec = RunSpec(outfile=rel, load_addr=load_addr, entry_addr=entry_addr)
+                    mode = None
+                    i += 1
+                    continue
+
+                if kw == b"@EXPECT_RET":
+                    flush_hex()
+                    if expect_ret is not None:
+                        raise ValueError(
+                            f"{path}:{i + 1}: multiple @EXPECT_RET in test {name!r}"
+                        )
+                    if not arg:
+                        raise ValueError(f"{path}:{i + 1}: @EXPECT_RET expects an integer")
+                    rval = _parse_int_arg(arg, path, i + 1, "@EXPECT_RET value")
+                    if rval < -0x80000000 or rval > 0xFFFFFFFF:
+                        raise ValueError(
+                            f"{path}:{i + 1}: @EXPECT_RET value out of 32-bit range: {arg!r}"
+                        )
+                    expect_ret = rval & 0xFFFFFFFF
+                    mode = None
+                    i += 1
+                    continue
+
+                if kw == b"@EXPECT_OUT":
+                    flush_hex()
+                    if expect_out is not None:
+                        raise ValueError(
+                            f"{path}:{i + 1}: multiple @EXPECT_OUT in test {name!r}"
+                        )
+                    if arg:
+                        raise ValueError(
+                            f"{path}:{i + 1}: @EXPECT_OUT takes no arguments on its header line"
+                        )
+                    expect_out = bytearray()
+                    mode = "out"
+                    i += 1
+                    continue
+
             # Body lines
             if mode == "file":
                 assert cur_file is not None
@@ -320,6 +412,9 @@ def parse_test_file(path: Path) -> list[TestCase]:
                             text=text.strip(),
                         )
                     )
+            elif mode == "out":
+                assert expect_out is not None
+                expect_out.extend(_norm_lf(line))
             else:
                 if s and not s.startswith(b"#"):
                     raise ValueError(
@@ -339,13 +434,22 @@ def parse_test_file(path: Path) -> list[TestCase]:
             raise ValueError(
                 f"{path}:{start_line}: @TEST {name!r} missing @FILE"
             )
-        if expect_hex and expect_err is not None:
+        has_run_expect = expect_ret is not None or expect_out is not None
+        if has_run_expect and run_spec is None:
             raise ValueError(
-                f"{path}:{start_line}: @TEST {name!r} cannot have both @EXPECT_HEX and @EXPECT_ERR"
+                f"{path}:{start_line}: @TEST {name!r} has @EXPECT_RET/@EXPECT_OUT without @RUN"
             )
-        if not expect_hex and expect_err is None:
+        if run_spec is not None and not has_run_expect:
             raise ValueError(
-                f"{path}:{start_line}: @TEST {name!r} must have @EXPECT_HEX or @EXPECT_ERR"
+                f"{path}:{start_line}: @TEST {name!r} has @RUN without @EXPECT_RET or @EXPECT_OUT"
+            )
+        if expect_err is not None and (expect_hex or run_spec is not None):
+            raise ValueError(
+                f"{path}:{start_line}: @TEST {name!r} cannot combine @EXPECT_ERR with @EXPECT_HEX or @RUN"
+            )
+        if not expect_hex and expect_err is None and run_spec is None:
+            raise ValueError(
+                f"{path}:{start_line}: @TEST {name!r} must have @EXPECT_HEX, @RUN, or @EXPECT_ERR"
             )
 
         tests.append(
@@ -358,6 +462,9 @@ def parse_test_file(path: Path) -> list[TestCase]:
                 files={k: bytes(v) for k, v in files.items()},
                 expect_hex=expect_hex,
                 expect_err=expect_err,
+                run_spec=run_spec,
+                expect_ret=expect_ret,
+                expect_out=bytes(expect_out) if expect_out is not None else None,
             )
         )
 
@@ -511,8 +618,31 @@ def run_test(
             if actual != exp.data:
                 return False, format_hex_mismatch(exp, actual)
 
-        # Invariant check: single-file positive tests must round-trip via --emit-expanded
-        if check_expanded and len(tc.files) == 1:
+        if tc.run_spec is not None:
+            rs = tc.run_spec
+            run_path = tmp_path / rs.outfile
+            if not run_path.is_file():
+                return False, f"  @RUN output file {rs.outfile!r} was not created"
+            try:
+                sim_res = run_rv32(run_path.read_bytes(), rs.load_addr, rs.entry_addr)
+            except SimTrap as exc:
+                return False, f"  runtime trap in {rs.outfile!r}: {exc}"
+            if tc.expect_ret is not None and sim_res.ret_u32 != tc.expect_ret:
+                return (
+                    False,
+                    f"  return value mismatch: expected 0x{tc.expect_ret:08X} ({_s32(tc.expect_ret)}), "
+                    f"got 0x{sim_res.ret_u32:08X} ({sim_res.ret_i32})",
+                )
+            if tc.expect_out is not None and sim_res.stdout != tc.expect_out:
+                return (
+                    False,
+                    f"  stdout mismatch:\n"
+                    f"    expected: {tc.expect_out!r}\n"
+                    f"    actual:   {sim_res.stdout!r}",
+                )
+
+        # Invariant check: single-file positive Core tests must round-trip via --emit-expanded
+        if check_expanded and tc.level == "core" and len(tc.files) == 1:
             exp_proc = subprocess.run(
                 [*cmd, "--emit-expanded", tc.entry],
                 cwd=tmp_path,
@@ -677,7 +807,199 @@ sys.exit(2)
         assert "dep\\ test/out.bin:" in dep_txt, dep_txt
         assert "entry.mw" in dep_txt and "sub/mod.mw" in dep_txt and "sub/asset.bin" in dep_txt, dep_txt
 
-    print("mw_test.py self-test: PASS (5/5 assertions)")
+        # Verify headless RV32IMC simulator & @RUN / @EXPECT_RET / @EXPECT_OUT
+        sim_mwtest = """\
+@TEST sim_rv32im_and_ecall
+@LEVEL core
+@FILE main.mw
+app @at 0x2006_0000 {
+    entry:
+        addi sp, sp, -16
+        sw ra, 12(sp)
+        sw s0, 8(sp)
+
+        // Store/load byte, halfword, word in virtual BSS above app
+        la t0, bss::buf
+        li t1, 0xFF
+        sb t1, 0(t0)
+        lb t2, 0(t0)            // -1
+        lbu t3, 0(t0)           // 255
+        add s0, t2, t3          // 254
+
+        li t1, 0x8001
+        sh t1, 2(t0)
+        lh t2, 2(t0)            // -32767
+        lhu t3, 2(t0)           // 32769
+        add t2, t2, t3          // 2
+        add s0, s0, t2          // 256
+
+        // RV32M: mul, mulh, mulhsu, mulhu, div/rem edge cases
+        li t1, -7
+        li t2, 3
+        mul t3, t1, t2          // -21
+        add s0, s0, t3          // 235
+        div t3, t1, t2          // -2 (trunc toward zero)
+        rem t4, t1, t2          // -1
+        add s0, s0, t3          // 233
+        add s0, s0, t4          // 232
+
+        // div/rem by zero (RISC-V spec: div->-1, divu->-1, rem->a, remu->a)
+        li t1, 7
+        div t2, t1, zero        // -1
+        divu t3, t1, zero       // -1
+        rem t4, t1, zero        // 7
+        remu t5, t1, zero       // 7
+        add s0, s0, t2          // 231
+        add s0, s0, t3          // 230
+        add s0, s0, t4          // 237
+        add s0, s0, t5          // 244
+
+        // INT32_MIN / -1 -> INT32_MIN, rem -> 0
+        lui t1, 0x80000         // -2^31
+        li t2, -1
+        div t3, t1, t2
+        bne t3, t1, fail
+        rem t4, t1, t2
+        bnez t4, fail
+
+        // mulh / mulhu / mulhsu
+        li t1, -1
+        li t2, 2
+        mulhu t3, t1, t2        // 1
+        mulhsu t4, t1, t2       // -1
+        add s0, s0, t3          // 245
+        add s0, s0, t4          // 244
+
+        // fence / fence.i no-ops
+        fence
+        fence.i
+
+        // Output ecalls: DOS_CONSOLE_PUTS (0x0110) + TEXT_PUTC (0x81)
+        la a0, msg
+        li a7, 0x0110
+        ecall
+        li a0, '!'
+        li a7, 0x0081
+        ecall
+        li a0, '\\n'
+        li a7, 0x0081
+        ecall
+
+        mv a0, s0               // 244
+        lw s0, 8(sp)
+        lw ra, 12(sp)
+        addi sp, sp, 16
+        ret
+    fail:
+        li a0, -999
+        lw s0, 8(sp)
+        lw ra, 12(sp)
+        addi sp, sp, 16
+        ret
+    msg:
+        @text "hello\\0"
+}
+bss @at app::end {
+    @align 4
+    buf: @fill 16, 0
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 244
+@EXPECT_OUT
+hello!
+@END
+
+@TEST sim_rv32c_compressed
+@LEVEL core
+@FILE main.mw
+app @at 0x2006_0000 {
+    entry:
+        c.addi16sp sp, -16
+        c.swsp ra, 12(sp)
+        c.swsp s0, 8(sp)
+        c.li a0, 10
+        c.addi a0, 5            // 15
+        c.mv s0, a0             // s0 = 15
+        c.slli s0, 1            // 30
+        c.srli s0, 1            // 15
+        c.addi4spn a1, sp, 4    // a1 = sp + 4
+        c.sw s0, 0(a1)
+        c.lw a2, 0(a1)          // 15
+        c.li a3, 3
+        c.sub a2, a3            // 12
+        c.xor a2, a3            // 15
+        c.andi a2, 7            // 7
+        c.or a2, a3             // 7
+        c.and a2, a3            // 3
+        c.add a0, a2            // 18
+        // 32-bit instruction at 2-byte aligned PC + c.jal / c.bnez / c.beqz / c.j
+        c.jal add_ten           // 28
+        c.beqz a0, bad
+        c.bnez a0, ok
+    bad:
+        c.li a0, 0
+        c.j done
+    ok:
+        c.lui a1, 1             // 0x1000
+        c.srli a1, 8            // 16
+        c.add a0, a1            // 44
+    done:
+        c.lwsp s0, 8(sp)
+        c.lwsp ra, 12(sp)
+        c.addi16sp sp, 16
+        c.jr ra
+    add_ten:
+        c.addi a0, 10
+        c.jr ra
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 44
+@END
+"""
+        sim_p = tmp_p / "sim_self.mwtest"
+        sim_p.write_text(sim_mwtest, encoding="cp437")
+        sim_cases = parse_test_file(sim_p)
+        assert len(sim_cases) == 2
+        for sc in sim_cases:
+            ok_s, det_s = run_test(sc, _DEFAULT_CORE, check_expanded=False)
+            assert ok_s, f"{sc.name} failed: {det_s}"
+
+        # Verify ABI & memory traps directly
+        trap_progs = [
+            ("unaligned_sp_call", "addi sp, sp, -8\ncall f\naddi sp, sp, 8\nret\nf:\nret\n", "not 16-byte aligned"),
+            ("sp_leak_ret", "addi sp, sp, -16\nret\n", "sp mismatch on return"),
+            ("clobber_s0", "li s0, 1\nret\n", "callee-saved register s0"),
+            ("clobber_gp", "li gp, 1\nret\n", "callee-saved register gp"),
+            ("clobber_tp", "li tp, 1\nret\n", "callee-saved register tp"),
+            ("unaligned_lw", "li t0, 0x20060002\nlw a0, 0(t0)\nret\n", "unaligned word read"),
+            ("unaligned_sh", "li t0, 0x20060001\nsh zero, 0(t0)\nret\n", "unaligned halfword write"),
+            ("oob_read", "li t0, 0x10000000\nlw a0, 0(t0)\nret\n", "OOB word read"),
+            ("step_limit", "loop:\nj loop\n", "step limit"),
+            ("bad_ecall", "li a7, 0x9999\necall\nret\n", "unsupported ecall"),
+        ]
+        for tname, body, expect_substr in trap_progs:
+            src_f = tmp_p / f"trap_{tname}.mw"
+            bin_f = tmp_p / f"trap_{tname}.bin"
+            src_f.write_text(
+                f'app @at 0x2006_0000 {{\n{body}}}\n@output "{bin_f.name}" app\n',
+                encoding="cp437",
+            )
+            p = subprocess.run(
+                [*_DEFAULT_CORE, "--out-dir", str(tmp_p), str(src_f)],
+                capture_output=True,
+            )
+            assert p.returncode == 0, f"{tname} assemble failed: {p.stderr.decode('cp437', 'replace')}"
+            trapped = False
+            try:
+                run_rv32(bin_f.read_bytes(), 0x2006_0000, max_steps=1000)
+            except SimTrap as exc:
+                assert expect_substr in str(exc), f"{tname}: expected {expect_substr!r} in {str(exc)!r}"
+                trapped = True
+            assert trapped, f"{tname}: expected SimTrap({expect_substr!r}) but exited cleanly"
+
+    print("mw_test.py self-test: PASS (17/17 assertions)")
     return 0
 
 
@@ -729,6 +1051,9 @@ def main(argv: list[str] | None = None) -> int:
             matches = sorted(glob.glob(pat))
             if matches:
                 paths.extend(Path(m) for m in matches)
+            elif mode == "out":
+                assert expect_out is not None
+                expect_out.extend(_norm_lf(line))
             else:
                 paths.append(Path(pat))
     else:
@@ -770,6 +1095,9 @@ def main(argv: list[str] | None = None) -> int:
                 passed += 1
                 if args.verbose:
                     print(f"PASS {path.name}::{tc.name}")
+            elif mode == "out":
+                assert expect_out is not None
+                expect_out.extend(_norm_lf(line))
             else:
                 failed += 1
                 print(f"FAIL {path.name}::{tc.name} ({path}:{tc.line_no})")
