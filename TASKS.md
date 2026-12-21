@@ -118,25 +118,45 @@ and validated on a small vertical slice of real Oasis32 targets.
     (one tiny DOS exe such as `echo`/`cat`, one pure library + unit test such
     as `lib/rand`, and one `.oasis32-boot` target) wired through CMake,
     verifying binaries on real Oasis32 hardware.
-- [ ] **Oasis32 BIOS bit-identical Core port (Validation Interregnum):**
-  - Add `--depfile <out.d>` to `mw_core.py` (for Ninja transitive `@import`
-    tracking) and add `oasis32_add_midway_bios` in `Oasis32/cmake/midway.cmake`
-    (assembling raw Flash `.bin` and converting to `.uf2` via `picotool`,
+- [ ] **Midway Core `@incbin` directive (Spec, Conformance Tests & Python):**
+  - Spec out `@incbin "<path>"` in `helpfiles/midway-core.txt` (and
+    `helpfiles/midway-errors.txt` / `errors.txt` if any new error codes are
+    needed), covering path resolution, virtual scopes, `@tmpl` parameter
+    passing, and optional offset/length semantics.
+  - Add `.mwtest` conformance tests covering normal inclusion, search paths,
+    alignment/sizing, virtual scopes, and error cases.
+  - Implement `@incbin` in `python/midway_core/` and verify 100% of suites pass.
+- [ ] **Midway Core visual bitmap syntax (Spec, Conformance Tests & Python):**
+  - Spec out a builtin visual bitmap syntax for multiples-of-eight bit values
+    (e.g. `#...#..` style) in `helpfiles/midway-core.txt` (and
+    `helpfiles/midway-errors.txt` / `errors.txt` if needed), covering bit
+    order (LSB-left vs MSB-left), valid characters, width rules, and usage
+    context (literal vs directive).
+  - Add `.mwtest` conformance tests covering valid widths, bit ordering, and
+    malformed-bitmap errors.
+  - Implement in `python/midway_core/` and verify 100% of suites pass.
+- [ ] **Build plumbing (`--depfile`, `oasis32_add_midway_bios`, `oasis32_bios_norelax`):**
+  - Add `--depfile <out.d>` to `mw_core.py` (recording transitive `@import`
+    and `@incbin` inputs in Ninja/Make depfile format) with tests.
+  - Wire `--depfile` into `Oasis32/cmake/midway.cmake` for all Midway targets
+    and add `oasis32_add_midway_bios` (assembling raw Flash `.bin` and
+    converting to `.uf2` via `picotool uf2 convert -t bin -o 0x10000000`,
     coexisting as `bios_mw`).
+  - Add a temporary dedicated CMake target (`oasis32_bios_norelax`) building
+    the `gas`/`ld` BIOS with `-march=rv32ima_zifencei -Wl,--no-relax` without
+    modifying `oasis32_bios`.
+- [ ] **Oasis32 BIOS bit-identical Core port (Validation Interregnum):**
   - Port `Oasis32/internal/bios/` to Midway Core `.mw` modules (Flash XIP at
     `0x1000_0000`, virtual USB DPRAM / Scratchpad Banks 8/9 scopes, `@norvc`
     vectored `mtvec`, `Xh3irq` CSRs `meiea`/`meinext`, Core 1 HSTX scanline
-    compositor, and font/splash data).
+    compositor, visual-bitmap CP437 font, and `@incbin` boot background).
   - Statically verify **bit-for-bit identity** of the raw Flash binary against
-    a `gas`/`ld` reference build compiled with
-    `-march=rv32ima_zifencei -Wl,--no-relax` (matching section order), proving
-    both the manual port and `mw_core` without distorting Midway Core to mimic
-    GNU RVC/linker relaxation.
+    `oasis32_bios_norelax` (matching section order), proving both the manual
+    port and `mw_core` without distorting Midway Core to mimic GNU RVC/linker
+    relaxation.
     - *Breadcrumbs:* Under `--no-relax`, `gas` pads `.balign` inside `.text`
       with `nop` (`13 00 00 00`) whereas Midway `@align` zero-pads (`00 00 00 00`)
-      — watch section boundaries when diffing. Also check on turn 1 whether
-      `internal/bios/` uses any custom Hazard3 opcodes beyond `RV32IMAC_Zifencei`
-      + `Xh3irq` CSRs (`IMAGE_DEF` boot blocks are just raw `@u32` words).
+      — watch section boundaries when diffing.
   - Flash `bios_mw.uf2` to real Oasis32 hardware and verify full boot, DVI/HSTX
     video, keyboard/mouse, serial OAXF, and SD/DOS boot. *(DOS utilities,
     libraries, and demos wait for Stage 2 so they are ported once directly into
