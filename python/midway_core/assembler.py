@@ -42,7 +42,7 @@ from .parser import (
     UnaryExpr,
     UseStmt,
 )
-from .rv32 import encode_insn, insn_size
+from .rv32 import REGS, encode_insn, insn_size, is_reserved_word
 
 _RESERVED_MEMBERS = frozenset({"start", "end", "size"})
 _MAX_NON_TAIL_DEPTH = 256
@@ -94,9 +94,10 @@ def _shr64(a: int, b: int, loc: SourceLoc) -> int:
 class BoundArg:
     expr: Expr
     env: LexicalEnv
-    pure_val: int | bytes | None = None
+    pure_val: int | bytes | str | None = None
     is_pure_int: bool = False
     is_str: bool = False
+    is_reg: bool = False
     pc_snapshot: int | None = None
 
 
@@ -337,6 +338,8 @@ class Assembler:
     def _check_member_name(self, scope: Scope, name: str, loc: SourceLoc, is_use: bool = False) -> None:
         if name in _RESERVED_MEMBERS:
             raise MidwayError("E303", loc, f"reserved member name {name!r}")
+        if is_reserved_word(name):
+            raise MidwayError("E200", loc, f"reserved RISC-V word {name!r} cannot be used as an identifier")
         if name in scope.members:
             raise MidwayError("E308" if is_use else "E302", loc, f"duplicate {name!r}")
 
@@ -360,6 +363,9 @@ class Assembler:
                 if in_dynamic:
                     raise MidwayError("E501", st.loc)
                 self._check_member_name(scope, st.name, st.loc)
+                for p in st.params:
+                    if is_reserved_word(p):
+                        raise MidwayError("E200", st.loc, f"reserved word {p!r} cannot be a @tmpl parameter")
                 self._validate_no_static_in_dynamic(st.body)
                 scope.members[st.name] = TmplSym(st.name, st.params, st.body, scope, st.loc)
                 continue
@@ -540,6 +546,8 @@ class Assembler:
             if isinstance(st, LabelStmt):
                 if st.name in _RESERVED_MEMBERS:
                     raise MidwayError("E303", st.loc, st.name)
+                if is_reserved_word(st.name):
+                    raise MidwayError("E200", st.loc, f"reserved word {st.name!r}")
                 if st.name not in scope.members:
                     scope.members[st.name] = LabelSym(st.name, scope, st.loc)
 
@@ -670,6 +678,8 @@ class Assembler:
                     if isinstance(st, LabelStmt):
                         if st.name in _RESERVED_MEMBERS:
                             raise MidwayError("E303", st.loc, st.name)
+                        if is_reserved_word(st.name):
+                            raise MidwayError("E200", st.loc, f"reserved word {st.name!r}")
                         if st.name in scope.members:
                             existing = scope.members[st.name]
                             if not (isinstance(existing, LabelSym) and existing.loc == st.loc):
@@ -722,6 +732,22 @@ class Assembler:
         for pname, arg_expr in zip(sym.params, st.args):
             if isinstance(arg_expr, StrLit):
                 bound[pname] = BoundArg(arg_expr, caller_env, pure_val=arg_expr.value, is_str=True)
+            elif (
+                isinstance(arg_expr, PathExpr)
+                and not arg_expr.rooted
+                and len(arg_expr.parts) == 1
+                and arg_expr.parts[0] in REGS
+            ):
+                bound[pname] = BoundArg(arg_expr, caller_env, pure_val=arg_expr.parts[0], is_reg=True)
+            elif (
+                isinstance(arg_expr, PathExpr)
+                and not arg_expr.rooted
+                and len(arg_expr.parts) == 1
+                and arg_expr.parts[0] in caller_env.params
+                and caller_env.params[arg_expr.parts[0]].is_reg
+            ):
+                src_arg = caller_env.params[arg_expr.parts[0]]
+                bound[pname] = BoundArg(src_arg.expr, src_arg.env, pure_val=src_arg.pure_val, is_reg=True)
             else:
                 # Eagerly evaluate pure-constant integer arguments in caller's frame
                 pval = self._try_eval_pure_arg(arg_expr, caller_env)
@@ -1006,6 +1032,7 @@ class Assembler:
                         norvc,
                         item.size,
                         lambda e, _env=env, _pc=item.pc: self._eval_final(e, _env, _pc),
+                        resolve_reg=lambda rname, rloc, _env=env: self._resolve_reg_param(rname, rloc, _env),
                     )
                     assert len(encoded) == item.size
                     buf.extend(encoded)
@@ -1137,6 +1164,14 @@ class Assembler:
         if isinstance(sym, (Scope, DisplaceSym)):
             return sym
         raise MidwayError("E610", path.loc, "::".join(path.parts))
+
+    def _resolve_reg_param(self, name: str, loc: SourceLoc, env: LexicalEnv) -> str | None:
+        if name in env.params:
+            arg = env.params[name]
+            if arg.is_reg and isinstance(arg.pure_val, str):
+                return arg.pure_val
+            raise MidwayError("E505", loc, f"parameter {name!r} expected register")
+        return None
 
     def _eval_str(self, expr: Expr, env: LexicalEnv, loc: SourceLoc) -> bytes:
         if isinstance(expr, StrLit):
@@ -1283,6 +1318,8 @@ class Assembler:
             if len(parts) == 1:
                 if arg.is_str:
                     raise MidwayError("E505", path.loc, f"string parameter {first!r} used as integer")
+                if arg.is_reg:
+                    raise MidwayError("E505", path.loc, f"register parameter {first!r} used as integer")
                 if arg.is_pure_int:
                     return int(arg.pure_val)  # type: ignore[arg-type]
                 arg_pc = arg.pc_snapshot if arg.pc_snapshot is not None else pc

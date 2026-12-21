@@ -140,10 +140,13 @@ def format_operand(op: Operand, env: LexicalEnv) -> str:
     if isinstance(op, ExprOperand):
         return format_expr(op.expr, env, top=True)
     if isinstance(op, MemOperand):
+        base = op.base
+        if base in env.params and env.params[base].is_reg and isinstance(env.params[base].pure_val, str):
+            base = env.params[base].pure_val
         if op.offset is None:
-            return f"({op.base})"
+            return f"({base})"
         off_s = format_expr(op.offset, env, top=False)
-        return f"{off_s}({op.base})"
+        return f"{off_s}({base})"
     return ""
 
 

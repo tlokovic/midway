@@ -119,9 +119,9 @@ app @at 0 {
 @TEST err_E304_scope_as_integer
 @LEVEL core
 @FILE main.mw
-sub @at 0x100 { @u8 1 }
+region @at 0x100 { @u8 1 }
 app @at 0 {
-    @u32 sub
+    @u32 region
 }
 @output "out.bin" app
 @EXPECT_ERR E304 3
@@ -531,4 +531,35 @@ app @at 0 {
 }
 @output "out.bin" app
 @EXPECT_ERR E609 101 virtual_src.mw
+@END
+
+@TEST err_E200_reserved_reg_as_const
+@LEVEL core
+@FILE main.mw
+app @at 0 {
+    @const a0 = 10
+}
+@EXPECT_ERR E200 2
+@END
+
+@TEST err_E505_reg_arg_used_as_int
+@LEVEL core
+@FILE main.mw
+@tmpl t(x) { @u32 x }
+app @at 0 {
+    @inst t(a0)
+}
+@output "out.bin" app
+@EXPECT_ERR E505 1
+@END
+
+@TEST err_E505_int_arg_used_as_reg
+@LEVEL core
+@FILE main.mw
+@tmpl t(r) { mv r, a0 }
+app @at 0 {
+    @inst t(123)
+}
+@output "out.bin" app
+@EXPECT_ERR E505 1
 @END

@@ -305,8 +305,8 @@ identical output (`help midway-plus`). Normative error codes referenced as
       checked at instantiation (0-arg @tmpl name() { ... } is allowed;
       non-@tmpl target is [E503], arity mismatch is [E504], invalid argument
       kind is [E505]). Arguments may be compile-time integer expressions,
-      string literals, or scope references. Pure-constant arguments are
-      evaluated eagerly in the caller's frame. Direct and mutual recursion
+      string literals, scope references, or RISC-V register names. Pure-
+      constant arguments are evaluated eagerly in the caller's frame. Direct
       (including across cyclic @imports) are supported, terminating via @if:
         * Tail-call reuse: an @inst in tail position (last statement of a
           @tmpl body, or last statement of a taken @if/@elif/@else branch at

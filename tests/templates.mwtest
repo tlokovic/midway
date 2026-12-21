@@ -155,3 +155,22 @@ exe @at 0 {
 00 00 00 00 00 00 00 00     // reserved (8 bytes)
 31 32 33 34 35 36 37 38 39  // body
 @END
+
+@TEST tmpl_register_arguments
+@LEVEL core
+@FILE main.mw
+// Tests passing RISC-V register names as @tmpl arguments (both GPR and base reg).
+@tmpl load_and_add(dst, base, off, src) {
+    lw dst, off(base)
+    add dst, dst, src
+}
+
+code @at 0x2001_0000 {
+    @inst load_and_add(t0, sp, 4, a0)
+}
+
+@output "out.bin" code
+@EXPECT_HEX out.bin
+83 22 41 00                 // lw t0, 4(sp)
+B3 82 A2 00                 // add t0, t0, a0
+@END

@@ -41,9 +41,9 @@ s @import "sub/shared.mw"
 s_code @use s::code
 @const VAL = s::X + 1
 @FILE b.mw
-sh @import "./sub/../sub/shared.mw"
-s_code @use sh::code
-@const VAL = sh::X + 2
+shr @import "./sub/../sub/shared.mw"
+s_code @use shr::code
+@const VAL = shr::X + 2
 @FILE sub/shared.mw
 @const X = 10
 code @at ? {

@@ -260,6 +260,10 @@ def is_known_mnemonic(mn: str) -> bool:
     return _split_amo(mn) is not None
 
 
+def is_reserved_word(name: str) -> bool:
+    return name in REGS or name in CSRS or is_known_mnemonic(name)
+
+
 def _w32(v: int) -> bytes:
     return (v & 0xFFFFFFFF).to_bytes(4, "little")
 
@@ -333,24 +337,42 @@ def _split_hi_lo(val: int) -> tuple[int, int]:
     return hi20, lo12
 
 
-def _parse_reg(op: Operand) -> int:
+def _parse_reg(
+    op: Operand,
+    resolve_reg: Callable[[str, SourceLoc], str | None] | None = None,
+) -> int:
     if isinstance(op, ExprOperand) and isinstance(op.expr, PathExpr) and not op.expr.rooted and len(op.expr.parts) == 1:
         name = op.expr.parts[0]
         if name in REGS:
             return REGS[name]
+        if resolve_reg is not None:
+            mapped = resolve_reg(name, op.loc)
+            if mapped is not None and mapped in REGS:
+                return REGS[mapped]
     raise MidwayError("E605", op.loc, "expected register operand")
 
 
-def _parse_prime_reg(op: Operand) -> int:
-    r = _parse_reg(op)
+def _parse_prime_reg(
+    op: Operand,
+    resolve_reg: Callable[[str, SourceLoc], str | None] | None = None,
+) -> int:
+    r = _parse_reg(op, resolve_reg)
     if 8 <= r <= 15:
         return r - 8
     raise MidwayError("E605", op.loc, "expected compressed register x8-x15 (s0-s1, a0-a5)")
 
 
-def _parse_reg_name(name: str, loc: SourceLoc) -> int:
+def _parse_reg_name(
+    name: str,
+    loc: SourceLoc,
+    resolve_reg: Callable[[str, SourceLoc], str | None] | None = None,
+) -> int:
     if name in REGS:
         return REGS[name]
+    if resolve_reg is not None:
+        mapped = resolve_reg(name, loc)
+        if mapped is not None and mapped in REGS:
+            return REGS[mapped]
     raise MidwayError("E604", loc, f"unknown register {name!r}")
 
 
@@ -442,6 +464,7 @@ def encode_insn(
     norvc: bool,
     expected_size: int,
     eval_int: Callable[[Expr], int],
+    resolve_reg: Callable[[str, SourceLoc], str | None] | None = None,
 ) -> bytes:
     """Encode an InsnStmt at `pc` into exact little-endian bytes."""
     mn = stmt.mnemonic
@@ -457,30 +480,36 @@ def encode_insn(
         if len(ops) != n:
             raise MidwayError("E605", loc, f"{mn} expects {n} operand(s), got {len(ops)}")
 
+    def reg(op: Operand) -> int:
+        return _parse_reg(op, resolve_reg)
+
+    def reg_name(name: str, rloc: SourceLoc) -> int:
+        return _parse_reg_name(name, rloc, resolve_reg)
+
     # R-type (RV32I + RV32M)
     if mn in _R_TYPE:
         need(3)
         opcode, f3, f7 = _R_TYPE[mn]
-        return _enc_r(opcode, _parse_reg(ops[0]), f3, _parse_reg(ops[1]), _parse_reg(ops[2]), f7)
+        return _enc_r(opcode, reg(ops[0]), f3, reg(ops[1]), reg(ops[2]), f7)
 
     # I-type ALU
     if mn in _I_ALU:
         need(3)
         imm = _check_s12(eval_int(_parse_expr_op(ops[2])), ops[2].loc)
-        return _enc_i(0x13, _parse_reg(ops[0]), _I_ALU[mn], _parse_reg(ops[1]), imm)
+        return _enc_i(0x13, reg(ops[0]), _I_ALU[mn], reg(ops[1]), imm)
 
     # I-type shifts
     if mn in _I_SHIFT:
         need(3)
         f3, f7 = _I_SHIFT[mn]
         shamt = _check_u5(eval_int(_parse_expr_op(ops[2])), ops[2].loc)
-        return _enc_i(0x13, _parse_reg(ops[0]), f3, _parse_reg(ops[1]), (f7 << 5) | shamt)
+        return _enc_i(0x13, reg(ops[0]), f3, reg(ops[1]), (f7 << 5) | shamt)
 
     # Upper immediates
     if mn in ("lui", "auipc"):
         need(2)
         imm20 = _check_u20(eval_int(_parse_expr_op(ops[1])), ops[1].loc)
-        return _enc_u(0x37 if mn == "lui" else 0x17, _parse_reg(ops[0]), imm20)
+        return _enc_u(0x37 if mn == "lui" else 0x17, reg(ops[0]), imm20)
 
     # Loads
     if mn in _LOADS:
@@ -488,7 +517,7 @@ def encode_insn(
         if not isinstance(ops[1], MemOperand):
             raise MidwayError("E605", ops[1].loc, f"{mn} expects offset(rs1)")
         off = _check_s12(eval_int(ops[1].offset) if ops[1].offset is not None else 0, ops[1].loc)
-        return _enc_i(0x03, _parse_reg(ops[0]), _LOADS[mn], _parse_reg_name(ops[1].base, ops[1].loc), off)
+        return _enc_i(0x03, reg(ops[0]), _LOADS[mn], reg_name(ops[1].base, ops[1].loc), off)
 
     # Stores
     if mn in _STORES:
@@ -496,13 +525,13 @@ def encode_insn(
         if not isinstance(ops[1], MemOperand):
             raise MidwayError("E605", ops[1].loc, f"{mn} expects offset(rs1)")
         off = _check_s12(eval_int(ops[1].offset) if ops[1].offset is not None else 0, ops[1].loc)
-        return _enc_s(0x23, _STORES[mn], _parse_reg_name(ops[1].base, ops[1].loc), _parse_reg(ops[0]), off)
+        return _enc_s(0x23, _STORES[mn], reg_name(ops[1].base, ops[1].loc), reg(ops[0]), off)
 
     # Branches
     if mn in _BRANCHES:
         need(3)
         target = eval_int(_parse_expr_op(ops[2]))
-        return _enc_b(_BRANCHES[mn], _parse_reg(ops[0]), _parse_reg(ops[1]), target - pc, loc)
+        return _enc_b(_BRANCHES[mn], reg(ops[0]), reg(ops[1]), target - pc, loc)
 
     # jal (1-op or 2-op)
     if mn == "jal":
@@ -511,19 +540,19 @@ def encode_insn(
             return _enc_j(1, target - pc, loc)
         if len(ops) == 2:
             target = eval_int(_parse_expr_op(ops[1]))
-            return _enc_j(_parse_reg(ops[0]), target - pc, loc)
+            return _enc_j(reg(ops[0]), target - pc, loc)
         raise MidwayError("E605", loc, "jal expects 1 or 2 operands")
 
     # jalr (1-op, 2-op `rd, off(rs1)`, or 3-op `rd, rs1, imm`)
     if mn == "jalr":
         if len(ops) == 1:
-            return _enc_i(0x67, 1, 0, _parse_reg(ops[0]), 0)
+            return _enc_i(0x67, 1, 0, reg(ops[0]), 0)
         if len(ops) == 2 and isinstance(ops[1], MemOperand):
             off = _check_s12(eval_int(ops[1].offset) if ops[1].offset is not None else 0, ops[1].loc)
-            return _enc_i(0x67, _parse_reg(ops[0]), 0, _parse_reg_name(ops[1].base, ops[1].loc), off)
+            return _enc_i(0x67, reg(ops[0]), 0, reg_name(ops[1].base, ops[1].loc), off)
         if len(ops) == 3:
             off = _check_s12(eval_int(_parse_expr_op(ops[2])), ops[2].loc)
-            return _enc_i(0x67, _parse_reg(ops[0]), 0, _parse_reg(ops[1]), off)
+            return _enc_i(0x67, reg(ops[0]), 0, reg(ops[1]), off)
         raise MidwayError("E605", loc, "invalid jalr operand form")
 
     # Fence & System
@@ -562,36 +591,36 @@ def encode_insn(
             need(2)
             if not isinstance(ops[1], MemOperand) or ops[1].offset is not None:
                 raise MidwayError("E605", ops[1].loc, "lr.w expects (rs1)")
-            return _enc_r(0x2F, _parse_reg(ops[0]), 0x2, _parse_reg_name(ops[1].base, ops[1].loc), 0, f7)
+            return _enc_r(0x2F, reg(ops[0]), 0x2, reg_name(ops[1].base, ops[1].loc), 0, f7)
         need(3)
         if not isinstance(ops[2], MemOperand) or ops[2].offset is not None:
             raise MidwayError("E605", ops[2].loc, f"{mn} expects (rs1)")
-        return _enc_r(0x2F, _parse_reg(ops[0]), 0x2, _parse_reg_name(ops[2].base, ops[2].loc), _parse_reg(ops[1]), f7)
+        return _enc_r(0x2F, reg(ops[0]), 0x2, reg_name(ops[2].base, ops[2].loc), reg(ops[1]), f7)
 
     # CSR instructions
     if mn in _CSR_REG:
         need(3)
         csr = _parse_csr(ops[1], eval_int)
-        return _enc_i(0x73, _parse_reg(ops[0]), _CSR_REG[mn], _parse_reg(ops[2]), csr)
+        return _enc_i(0x73, reg(ops[0]), _CSR_REG[mn], reg(ops[2]), csr)
     if mn in _CSR_IMM:
         need(3)
         csr = _parse_csr(ops[1], eval_int)
         uimm = _check_u5(eval_int(_parse_expr_op(ops[2])), ops[2].loc)
-        return _enc_i(0x73, _parse_reg(ops[0]), _CSR_IMM[mn], uimm, csr)
+        return _enc_i(0x73, reg(ops[0]), _CSR_IMM[mn], uimm, csr)
 
     # CSR pseudos
     if mn == "csrr":
         need(2)
-        return _enc_i(0x73, _parse_reg(ops[0]), 0x2, 0, _parse_csr(ops[1], eval_int))
+        return _enc_i(0x73, reg(ops[0]), 0x2, 0, _parse_csr(ops[1], eval_int))
     if mn == "csrw":
         need(2)
-        return _enc_i(0x73, 0, 0x1, _parse_reg(ops[1]), _parse_csr(ops[0], eval_int))
+        return _enc_i(0x73, 0, 0x1, reg(ops[1]), _parse_csr(ops[0], eval_int))
     if mn == "csrs":
         need(2)
-        return _enc_i(0x73, 0, 0x2, _parse_reg(ops[1]), _parse_csr(ops[0], eval_int))
+        return _enc_i(0x73, 0, 0x2, reg(ops[1]), _parse_csr(ops[0], eval_int))
     if mn == "csrc":
         need(2)
-        return _enc_i(0x73, 0, 0x3, _parse_reg(ops[1]), _parse_csr(ops[0], eval_int))
+        return _enc_i(0x73, 0, 0x3, reg(ops[1]), _parse_csr(ops[0], eval_int))
     if mn == "csrwi":
         need(2)
         return _enc_i(0x73, 0, 0x5, _check_u5(eval_int(_parse_expr_op(ops[1])), ops[1].loc), _parse_csr(ops[0], eval_int))
@@ -611,66 +640,66 @@ def encode_insn(
         return _enc_i(0x67, 0, 0, 1, 0)
     if mn == "mv":
         need(2)
-        return _enc_i(0x13, _parse_reg(ops[0]), 0, _parse_reg(ops[1]), 0)
+        return _enc_i(0x13, reg(ops[0]), 0, reg(ops[1]), 0)
     if mn == "not":
         need(2)
-        return _enc_i(0x13, _parse_reg(ops[0]), 0x4, _parse_reg(ops[1]), -1)
+        return _enc_i(0x13, reg(ops[0]), 0x4, reg(ops[1]), -1)
     if mn == "neg":
         need(2)
-        return _enc_r(0x33, _parse_reg(ops[0]), 0x0, 0, _parse_reg(ops[1]), 0x20)
+        return _enc_r(0x33, reg(ops[0]), 0x0, 0, reg(ops[1]), 0x20)
     if mn == "seqz":
         need(2)
-        return _enc_i(0x13, _parse_reg(ops[0]), 0x3, _parse_reg(ops[1]), 1)
+        return _enc_i(0x13, reg(ops[0]), 0x3, reg(ops[1]), 1)
     if mn == "snez":
         need(2)
-        return _enc_r(0x33, _parse_reg(ops[0]), 0x3, 0, _parse_reg(ops[1]), 0x00)
+        return _enc_r(0x33, reg(ops[0]), 0x3, 0, reg(ops[1]), 0x00)
     if mn == "sltz":
         need(2)
-        return _enc_r(0x33, _parse_reg(ops[0]), 0x2, _parse_reg(ops[1]), 0, 0x00)
+        return _enc_r(0x33, reg(ops[0]), 0x2, reg(ops[1]), 0, 0x00)
     if mn == "sgtz":
         need(2)
-        return _enc_r(0x33, _parse_reg(ops[0]), 0x2, 0, _parse_reg(ops[1]), 0x00)
+        return _enc_r(0x33, reg(ops[0]), 0x2, 0, reg(ops[1]), 0x00)
     if mn == "j":
         need(1)
         return _enc_j(0, eval_int(_parse_expr_op(ops[0])) - pc, loc)
     if mn == "jr":
         need(1)
-        return _enc_i(0x67, 0, 0, _parse_reg(ops[0]), 0)
+        return _enc_i(0x67, 0, 0, reg(ops[0]), 0)
     if mn == "beqz":
         need(2)
-        return _enc_b(0x0, _parse_reg(ops[0]), 0, eval_int(_parse_expr_op(ops[1])) - pc, loc)
+        return _enc_b(0x0, reg(ops[0]), 0, eval_int(_parse_expr_op(ops[1])) - pc, loc)
     if mn == "bnez":
         need(2)
-        return _enc_b(0x1, _parse_reg(ops[0]), 0, eval_int(_parse_expr_op(ops[1])) - pc, loc)
+        return _enc_b(0x1, reg(ops[0]), 0, eval_int(_parse_expr_op(ops[1])) - pc, loc)
     if mn == "blez":
         need(2)
-        return _enc_b(0x5, 0, _parse_reg(ops[0]), eval_int(_parse_expr_op(ops[1])) - pc, loc)
+        return _enc_b(0x5, 0, reg(ops[0]), eval_int(_parse_expr_op(ops[1])) - pc, loc)
     if mn == "bgez":
         need(2)
-        return _enc_b(0x5, _parse_reg(ops[0]), 0, eval_int(_parse_expr_op(ops[1])) - pc, loc)
+        return _enc_b(0x5, reg(ops[0]), 0, eval_int(_parse_expr_op(ops[1])) - pc, loc)
     if mn == "bltz":
         need(2)
-        return _enc_b(0x4, _parse_reg(ops[0]), 0, eval_int(_parse_expr_op(ops[1])) - pc, loc)
+        return _enc_b(0x4, reg(ops[0]), 0, eval_int(_parse_expr_op(ops[1])) - pc, loc)
     if mn == "bgtz":
         need(2)
-        return _enc_b(0x4, 0, _parse_reg(ops[0]), eval_int(_parse_expr_op(ops[1])) - pc, loc)
+        return _enc_b(0x4, 0, reg(ops[0]), eval_int(_parse_expr_op(ops[1])) - pc, loc)
     if mn == "bgt":
         need(3)
-        return _enc_b(0x4, _parse_reg(ops[1]), _parse_reg(ops[0]), eval_int(_parse_expr_op(ops[2])) - pc, loc)
+        return _enc_b(0x4, reg(ops[1]), reg(ops[0]), eval_int(_parse_expr_op(ops[2])) - pc, loc)
     if mn == "ble":
         need(3)
-        return _enc_b(0x5, _parse_reg(ops[1]), _parse_reg(ops[0]), eval_int(_parse_expr_op(ops[2])) - pc, loc)
+        return _enc_b(0x5, reg(ops[1]), reg(ops[0]), eval_int(_parse_expr_op(ops[2])) - pc, loc)
     if mn == "bgtu":
         need(3)
-        return _enc_b(0x6, _parse_reg(ops[1]), _parse_reg(ops[0]), eval_int(_parse_expr_op(ops[2])) - pc, loc)
+        return _enc_b(0x6, reg(ops[1]), reg(ops[0]), eval_int(_parse_expr_op(ops[2])) - pc, loc)
     if mn == "bleu":
         need(3)
-        return _enc_b(0x7, _parse_reg(ops[1]), _parse_reg(ops[0]), eval_int(_parse_expr_op(ops[2])) - pc, loc)
+        return _enc_b(0x7, reg(ops[1]), reg(ops[0]), eval_int(_parse_expr_op(ops[2])) - pc, loc)
 
     # Multi-instruction pseudos
     if mn == "li":
         need(2)
-        rd = _parse_reg(ops[0])
+        rd = reg(ops[0])
         imm = eval_int(_parse_expr_op(ops[1]))
         if imm < -0x80000000 or imm > 0xFFFFFFFF:
             raise MidwayError("E609", ops[1].loc, f"li immediate {imm} out of 32-bit range")
@@ -684,7 +713,7 @@ def encode_insn(
 
     if mn == "la":
         need(2)
-        rd = _parse_reg(ops[0])
+        rd = reg(ops[0])
         hi20, lo12 = _split_hi_lo(eval_int(_parse_expr_op(ops[1])) - pc)
         return _enc_u(0x17, rd, hi20) + _enc_i(0x13, rd, 0, rd, lo12)
 
@@ -699,7 +728,7 @@ def encode_insn(
         return _enc_u(0x17, 6, hi20) + _enc_i(0x67, 0, 0, 6, lo12)
 
     # --- RV32C compressed instructions ---
-    return _encode_rvc(mn, ops, pc, loc, eval_int)
+    return _encode_rvc(mn, ops, pc, loc, eval_int, resolve_reg)
 
 
 def _encode_rvc(
@@ -708,15 +737,25 @@ def _encode_rvc(
     pc: int,
     loc: SourceLoc,
     eval_int: Callable[[Expr], int],
+    resolve_reg: Callable[[str, SourceLoc], str | None] | None = None,
 ) -> bytes:
     def need(n: int) -> None:
         if len(ops) != n:
             raise MidwayError("E605", loc, f"{mn} expects {n} operand(s), got {len(ops)}")
 
+    def reg(op: Operand) -> int:
+        return _parse_reg(op, resolve_reg)
+
+    def preg(op: Operand) -> int:
+        return _parse_prime_reg(op, resolve_reg)
+
+    def reg_name(name: str, rloc: SourceLoc) -> int:
+        return _parse_reg_name(name, rloc, resolve_reg)
+
     if mn == "c.addi4spn":
         need(3)
-        rdp = _parse_prime_reg(ops[0])
-        if _parse_reg(ops[1]) != 2:
+        rdp = preg(ops[0])
+        if reg(ops[1]) != 2:
             raise MidwayError("E605", ops[1].loc, "c.addi4spn requires sp as second operand")
         imm = eval_int(_parse_expr_op(ops[2]))
         if imm <= 0 or imm > 1020 or (imm & 3) != 0:
@@ -730,10 +769,10 @@ def _encode_rvc(
 
     if mn in ("c.lw", "c.sw"):
         need(2)
-        rp = _parse_prime_reg(ops[0])
+        rp = preg(ops[0])
         if not isinstance(ops[1], MemOperand):
             raise MidwayError("E605", ops[1].loc, f"{mn} expects offset(rs1')")
-        base = _parse_reg_name(ops[1].base, ops[1].loc)
+        base = reg_name(ops[1].base, ops[1].loc)
         if not (8 <= base <= 15):
             raise MidwayError("E605", ops[1].loc, f"{mn} requires x8-x15 base")
         basep = base - 8
@@ -753,7 +792,7 @@ def _encode_rvc(
 
     if mn == "c.addi":
         need(2)
-        rd = _parse_reg(ops[0])
+        rd = reg(ops[0])
         imm = eval_int(_parse_expr_op(ops[1]))
         if rd == 0 or imm == 0 or imm < -32 or imm > 31:
             raise MidwayError("E609", loc, f"c.addi invalid rd/imm ({rd}, {imm})")
@@ -783,7 +822,7 @@ def _encode_rvc(
 
     if mn == "c.li":
         need(2)
-        rd = _parse_reg(ops[0])
+        rd = reg(ops[0])
         imm = eval_int(_parse_expr_op(ops[1]))
         if rd == 0 or imm < -32 or imm > 31:
             raise MidwayError("E609", loc, f"c.li invalid rd/imm ({rd}, {imm})")
@@ -791,7 +830,7 @@ def _encode_rvc(
 
     if mn == "c.addi16sp":
         need(2)
-        if _parse_reg(ops[0]) != 2:
+        if reg(ops[0]) != 2:
             raise MidwayError("E605", ops[0].loc, "c.addi16sp requires sp")
         imm = eval_int(_parse_expr_op(ops[1]))
         if imm == 0 or imm < -512 or imm > 496 or (imm & 15) != 0:
@@ -811,7 +850,7 @@ def _encode_rvc(
 
     if mn == "c.lui":
         need(2)
-        rd = _parse_reg(ops[0])
+        rd = reg(ops[0])
         imm = eval_int(_parse_expr_op(ops[1]))
         if rd in (0, 2):
             raise MidwayError("E605", ops[0].loc, "c.lui rd cannot be zero or sp")
@@ -824,7 +863,7 @@ def _encode_rvc(
 
     if mn in ("c.srli", "c.srai"):
         need(2)
-        rdp = _parse_prime_reg(ops[0])
+        rdp = preg(ops[0])
         shamt = eval_int(_parse_expr_op(ops[1]))
         if shamt < 1 or shamt > 31:
             raise MidwayError("E609", ops[1].loc, f"{mn} shamt {shamt} out of range 1..31")
@@ -833,7 +872,7 @@ def _encode_rvc(
 
     if mn == "c.andi":
         need(2)
-        rdp = _parse_prime_reg(ops[0])
+        rdp = preg(ops[0])
         imm = eval_int(_parse_expr_op(ops[1]))
         if imm < -32 or imm > 31:
             raise MidwayError("E609", ops[1].loc, f"c.andi imm {imm} out of range")
@@ -841,14 +880,14 @@ def _encode_rvc(
 
     if mn in ("c.sub", "c.xor", "c.or", "c.and"):
         need(2)
-        rdp = _parse_prime_reg(ops[0])
-        rs2p = _parse_prime_reg(ops[1])
+        rdp = preg(ops[0])
+        rs2p = preg(ops[1])
         f2 = {"c.sub": 0b00, "c.xor": 0b01, "c.or": 0b10, "c.and": 0b11}[mn]
         return _w16((0b100 << 13) | (0b11 << 10) | (rdp << 7) | (f2 << 5) | (rs2p << 2) | 0b01)
 
     if mn in ("c.beqz", "c.bnez"):
         need(2)
-        rs1p = _parse_prime_reg(ops[0])
+        rs1p = preg(ops[0])
         off = eval_int(_parse_expr_op(ops[1])) - pc
         if (off & 1) != 0 or off < -256 or off > 254:
             raise MidwayError("E608", loc, f"{mn} offset {off} out of range")
@@ -868,7 +907,7 @@ def _encode_rvc(
 
     if mn == "c.slli":
         need(2)
-        rd = _parse_reg(ops[0])
+        rd = reg(ops[0])
         shamt = eval_int(_parse_expr_op(ops[1]))
         if rd == 0 or shamt < 1 or shamt > 31:
             raise MidwayError("E609", loc, f"c.slli invalid rd/shamt ({rd}, {shamt})")
@@ -876,10 +915,10 @@ def _encode_rvc(
 
     if mn == "c.lwsp":
         need(2)
-        rd = _parse_reg(ops[0])
+        rd = reg(ops[0])
         if rd == 0:
             raise MidwayError("E605", ops[0].loc, "c.lwsp rd cannot be zero")
-        if not isinstance(ops[1], MemOperand) or _parse_reg_name(ops[1].base, ops[1].loc) != 2:
+        if not isinstance(ops[1], MemOperand) or reg_name(ops[1].base, ops[1].loc) != 2:
             raise MidwayError("E605", ops[1].loc, "c.lwsp expects offset(sp)")
         imm = eval_int(ops[1].offset) if ops[1].offset is not None else 0
         if imm < 0 or imm > 252 or (imm & 3) != 0:
@@ -896,8 +935,8 @@ def _encode_rvc(
 
     if mn == "c.swsp":
         need(2)
-        rs2 = _parse_reg(ops[0])
-        if not isinstance(ops[1], MemOperand) or _parse_reg_name(ops[1].base, ops[1].loc) != 2:
+        rs2 = reg(ops[0])
+        if not isinstance(ops[1], MemOperand) or reg_name(ops[1].base, ops[1].loc) != 2:
             raise MidwayError("E605", ops[1].loc, "c.swsp expects offset(sp)")
         imm = eval_int(ops[1].offset) if ops[1].offset is not None else 0
         if imm < 0 or imm > 252 or (imm & 3) != 0:
@@ -913,30 +952,30 @@ def _encode_rvc(
 
     if mn == "c.jr":
         need(1)
-        rs1 = _parse_reg(ops[0])
+        rs1 = reg(ops[0])
         if rs1 == 0:
             raise MidwayError("E605", ops[0].loc, "c.jr rs1 cannot be zero")
         return _w16((0b100 << 13) | (rs1 << 7) | 0b10)
 
     if mn == "c.jalr":
         need(1)
-        rs1 = _parse_reg(ops[0])
+        rs1 = reg(ops[0])
         if rs1 == 0:
             raise MidwayError("E605", ops[0].loc, "c.jalr rs1 cannot be zero")
         return _w16((0b100 << 13) | (1 << 12) | (rs1 << 7) | 0b10)
 
     if mn == "c.mv":
         need(2)
-        rd = _parse_reg(ops[0])
-        rs2 = _parse_reg(ops[1])
+        rd = reg(ops[0])
+        rs2 = reg(ops[1])
         if rd == 0 or rs2 == 0:
             raise MidwayError("E605", loc, "c.mv operands cannot be zero")
         return _w16((0b100 << 13) | (rd << 7) | (rs2 << 2) | 0b10)
 
     if mn == "c.add":
         need(2)
-        rd = _parse_reg(ops[0])
-        rs2 = _parse_reg(ops[1])
+        rd = reg(ops[0])
+        rs2 = reg(ops[1])
         if rd == 0 or rs2 == 0:
             raise MidwayError("E605", loc, "c.add operands cannot be zero")
         return _w16((0b100 << 13) | (1 << 12) | (rd << 7) | (rs2 << 2) | 0b10)
