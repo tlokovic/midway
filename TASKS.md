@@ -348,7 +348,7 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Port `strings`, `path`, `font`, `pack`, and `draw` + their Tier-1 unit
     tests, verifying all 7 host suites (`sd_csd` + 6 Wave 1 suites) under
     both `--opt size` and `--opt basic` and building `mw_test_suite`.
-- [ ] **Port Oasis32 libraries — Wave 2: Text Buffer lib (`lib/textbuf`):**
+- [x] **Port Oasis32 libraries — Wave 2: Text Buffer lib (`lib/textbuf`):**
   - Port `gapbuf`, `opring`, and `textbuf` + their 3 Tier-1 unit test suites
     (`gapbuf_test`, `opring_test`, `tbuf_test`) to Midway Plus, wired into
     `tools/run_mw_tests.py` and `disks/test_suite/mw_test_suite.mw`.
@@ -423,6 +423,8 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     arguments remain unambiguous).
   - Decide whether a NUL-terminated Core string directive (e.g. `@cstr`) is
     worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
+  - Support array literal initializers (`[1, 2, 3]`) for inner `@fn` `static`
+    (and optionally stack `let`) declarations, matching outer `@static`.
 - [ ] **Midway-idiomatic BIOS & public header layout (after `gas`/`ld` retirement):**
   - Keep `include/midway/` (public ABI shipped to `/lib/` on Oasis32, enforced
     by `-I`, zero internal deps) strictly separate from `internal/bios/`, and
