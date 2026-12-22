@@ -375,6 +375,9 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
   Add monotonic shrinking for forward `li` in Pass C1 across Python and
   Oasis32; evaluate whether opt-in RVC auto-compression is also worthwhile for
   hand-written Core assembly (beyond `@fn` codegen's direct `c.*` emission).
+  Also tighten `--opt size` `@fn` codegen for expression-stack binary ops
+  (avoiding `c.mv t1, t0; c.mv t0, t3; op t0, t0, t1` shuffles when
+  `op t0, t3, t0` works directly) and emit `c.li rd, -1` for `0xFFFF_FFFF`.
 - [ ] **Spec ergonomics follow-ups (evaluate during Stage 2):**
   - Decide whether RV32 mnemonics and CSR names (`sub`, `sh`, `or`, `mtvec`,
     etc.) need to be globally reserved in outer declaration positions, or

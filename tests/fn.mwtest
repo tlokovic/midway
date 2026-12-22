@@ -440,3 +440,31 @@ app @at 0x2006_0000 {
 shared
 shared
 @END
+
+@TEST narrow_bitcast_canonicalization
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn entry() -> i32 {
+        let raw_u8: [u8; 2];
+        raw_u8[0] = 0xFF;
+        raw_u8[1] = 0x80;
+        let a: i8 = bitcast(i8, raw_u8[0]);
+        let b: i8 = bitcast(i8, raw_u8[1]);
+        let sa: i32 = sext(i32, a);         // -1
+        let sb: i32 = sext(i32, b);         // -128
+        let ua: u32 = zext(u32, bitcast(u8, a)); // 255
+
+        let raw_u16: u16 = 0xFFFE;
+        let c: i16 = bitcast(i16, raw_u16);
+        let sc: i32 = sext(i32, c);         // -2
+        let uc: u32 = zext(u32, bitcast(u16, c)); // 65534
+
+        // (-1) + (-128) + 255 + (-2) + (65534 - 65500) = 158
+        return sa + sb + bitcast(i32, ua) + sc + bitcast(i32, uc - 65500);
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 158
+@END

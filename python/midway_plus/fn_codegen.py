@@ -1520,6 +1520,8 @@ class _FnLowererO0:
                 raise MidwayError("E810", expr.loc, "bitcast not allowed on structs or arrays")
             if tty.size != sty.size:
                 raise MidwayError("E810", expr.loc, f"bitcast width mismatch: {sty} -> {tty}")
+            if isinstance(tty, TPrim) and tty.is_int and tty.size < 4:
+                self._mask_narrow("t0", tty)
             return tty
 
         raise MidwayError("E810", expr.loc, f"unknown conversion {op}")

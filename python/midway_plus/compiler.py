@@ -1411,7 +1411,7 @@ class PlusCompiler:
 
         if multi:
             add_line("__mods {")
-            for mod in self.module_order:
+            for mod in reversed(self.module_order):
                 add_line(f"  m{mod.mod_index} {{")
                 self._emit_scope_body(
                     mod, indent=2, multi=True, add_line=add_line, emit_line_tag=emit_line_tag
