@@ -318,6 +318,22 @@ and real hardware behavior before freezing the spec for self-hosting.
     Core/`@asm_fn`.
   - Verify full BIOS boot, video, keyboard/mouse, serial OAXF, and SD on
     real Oasis32 hardware.
+- [ ] **Side-quest: `@offsetof` / `offsetof` builtin & BIOS struct-offset polish:**
+  - Spec `@offsetof(Type, field[.sub ...])` (outer assembly) and
+    `offsetof(Type, field[.sub ...])` (inside `@fn`) in
+    `midway/helpfiles/midway-plus.txt` as a type-level constant alongside
+    `@sizeof` / `@alignof` (same `[E711]` rule in `@if`; invalid type/field
+    diagnostic under `E7xx`).
+  - Add data-driven conformance tests in `midway/tests/structs.mwtest` and
+    `midway/tests/plus_errors.mwtest` (including nested structs and assembly
+    `lw rd, @offsetof(T, f)(rs1)` usage).
+  - Implement in `midway/python/midway_plus/` and confirm 100% conformance pass.
+  - Polish Oasis32 BIOS & public headers to replace duplicated `*_OFF_*`
+    constants with `@offsetof(...)`: `input.mw` (`HID_OFF_*` -> `HidState`),
+    `bios.mw`/`uart0.mw` (`SERIAL_STATS_OFF_*` -> `SerialStats`),
+    `devices.mw`/`video.mw` (`VIDEO_CTRL_FLAGS_OFF`, `SPRITE_OAM_OFF_*`, and
+    evaluating a `Core1State` `@struct` for `CMD_*_OFF`), verifying `mw_bios`
+    on hardware.
 - [ ] **Port Oasis32 libraries & Tier-1 / DOS unit tests (dual-target host + hardware):**
   - Establish the shared `@at ?` dual-target test pattern so pure logic tests
     run both host-side via `rv32_sim.py` (under `--opt size` and `--opt basic`)
