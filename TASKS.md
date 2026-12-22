@@ -319,8 +319,8 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Verify full BIOS boot, video, keyboard/mouse, serial OAXF, and SD on
     real Oasis32 hardware.
 - [ ] **Side-quest: `@offsetof` / `offsetof` builtin & BIOS struct-offset polish:**
-  - Spec `@offsetof(Type, field[.sub ...])` (outer assembly) and
-    `offsetof(Type, field[.sub ...])` (inside `@fn`) in
+  - Spec `@offsetof(Type.field[.sub ...])` (outer assembly) and
+    `offsetof(Type.field[.sub ...])` (inside `@fn`) in
     `midway/helpfiles/midway-plus.txt` as a type-level constant alongside
     `@sizeof` / `@alignof` (same `[E711]` rule in `@if`; invalid type/field
     diagnostic under `E7xx`).
