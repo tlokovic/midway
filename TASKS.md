@@ -318,7 +318,7 @@ and real hardware behavior before freezing the spec for self-hosting.
     Core/`@asm_fn`.
   - Verify full BIOS boot, video, keyboard/mouse, serial OAXF, and SD on
     real Oasis32 hardware.
-- [ ] **Side-quest: `@offsetof` / `offsetof` builtin & BIOS struct-offset polish:**
+- [x] **Side-quest: `@offsetof` / `offsetof` builtin & BIOS struct-offset polish:**
   - Spec `@offsetof(Type, field[.sub ...])` (outer assembly) and
     `offsetof(Type, field[.sub ...])` (inside `@fn`) in
     `midway/helpfiles/midway-plus.txt` as a type-level constant alongside
@@ -338,11 +338,29 @@ and real hardware behavior before freezing the spec for self-hosting.
     `devices.mw`/`video.mw` (`VIDEO_CTRL_FLAGS_OFF`, `SPRITE_OAM_OFF_*`,
     `SPRITE_PAT_*_OFF`, and evaluating a `Core1State` `@struct` for
     `CMD_*_OFF`), verifying `mw_bios` build & host tests (and hardware sign-off).
-- [ ] **Port Oasis32 libraries & Tier-1 / DOS unit tests (dual-target host + hardware):**
-  - Establish the shared `@at ?` dual-target test pattern so pure logic tests
-    run both host-side via `rv32_sim.py` (under `--opt size` and `--opt basic`)
-    and on hardware in the deployed `disks/test_suite` boot image.
-  - Port Oasis32 `lib/` modules and Tier-1 / DOS logic tests to Midway.
+- [ ] **Port Oasis32 libraries — Wave 1: Utility & Format libs (`rand`, `strings`, `path`, `font`, `pack`, `draw`):**
+  - Use Midway-idiomatic flat `lib/<name>/<name>.mw` + `<name>_test.mw`
+    layout (constants, `@struct`s, and `@at ?` code together; generous
+    comments carried over from `.h`/`.S`).
+  - Upgrade `lib/rand/rand.mw` to Midway Plus (`@struct RandState`,
+    `@offsetof`, `@fn`/`@asm_fn`) and wire `rand_test.mw` into
+    `tools/run_mw_tests.py` and `disks/test_suite/mw_test_suite.mw`.
+  - Port `strings`, `path`, `font`, `pack`, and `draw` + their Tier-1 unit
+    tests, verifying all 7 host suites (`sd_csd` + 6 Wave 1 suites) under
+    both `--opt size` and `--opt basic` and building `mw_test_suite`.
+- [ ] **Port Oasis32 libraries — Wave 2: Text Buffer lib (`lib/textbuf`):**
+  - Port `gapbuf`, `opring`, and `textbuf` + their 3 Tier-1 unit test suites
+    (`gapbuf_test`, `opring_test`, `tbuf_test`) to Midway Plus, wired into
+    `tools/run_mw_tests.py` and `disks/test_suite/mw_test_suite.mw`.
+- [ ] **Port Oasis32 libraries — Wave 3: Storage, Glob & Serial libs (`oafs`, `glob`, `oaxf`):**
+  - Port `lib/oafs`, `lib/glob`, and `lib/oaxf` + Tier-1 (`oafs_unit_test`,
+    `glob_test`) and Tier-2 (`oafs_sd_test`, `glob_sd_test`) suites, wired
+    into `tools/run_mw_tests.py` (Tier-1) and `mw_test_suite.mw` (Tier-1/2).
+- [ ] **Port Oasis32 libraries — Wave 4: DOS Support lib (`lib/dos`) & unit tests:**
+  - Port `dos_util`, `dos_argv_pack`, `dos_cmdq`, `dos_img_hdr`, and built-in
+    `tool_*` + `dos_util_test` and `dos_tools_test` (deferring demo/app-
+    specific Tier-1 tests in `disks/test_suite/main.S` until those apps are
+    ported).
 - [ ] **Port Oasis32 DOS kernel (`disks/dos/`) to Midway:**
   - Port resident DOS to Midway Plus + Core, verifying full functionality on
     hardware and measuring resident RAM size under both `--opt size` and

@@ -1220,6 +1220,15 @@ class _FnLowererO1(_FnLowererO0):
                 return loc_sym.ty
         return super()._gen_addr(expr)
 
+    def _gen_struct_base_addr(self, base: FnExpr) -> MType:
+        if isinstance(base, FnPathExpr) and not base.rooted and len(base.parts) == 1:
+            loc_sym = self._lookup_local(base.parts[0])
+            if isinstance(loc_sym, _O1Var) and loc_sym.reg is not None:
+                if isinstance(loc_sym.ty, TPtr) and isinstance(loc_sym.ty.inner, TStruct):
+                    self._emit(f"mv t0, {loc_sym.reg}", base.loc)
+                    return loc_sym.ty.inner
+        return super()._gen_struct_base_addr(base)
+
     def _gen_path_expr(self, expr: FnPathExpr, expected: MType | None) -> MType:
         if not expr.rooted and len(expr.parts) == 1:
             loc_sym = self._lookup_local(expr.parts[0])
