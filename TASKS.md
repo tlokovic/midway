@@ -308,7 +308,7 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Convert `internal/bios/src/sd_csd.mw` to Midway Plus `@fn` and verify on
     host (`mw_host_tests` under `--opt size` and `--opt basic`) and hardware
     (`mw_bios.uf2` + `mw_test_suite-oasis32-boot`).
-- [ ] **Modernize Oasis32 BIOS (`internal/bios/`) — Phase B (`bios_syscalls.mw` & `@fn` migration):**
+- [x] **Modernize Oasis32 BIOS (`internal/bios/`) — Phase B (`bios_syscalls.mw` & `@fn` migration):**
   - Add reusable `include/midway/bios_syscalls.mw` exporting typed `@asm_fn`
     wrappers around BIOS `ecall` services (for BIOS high-level modules, DOS,
     and user programs).

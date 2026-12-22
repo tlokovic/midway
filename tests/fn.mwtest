@@ -468,3 +468,27 @@ app @at 0x2006_0000 {
 @RUN out.bin 0x2006_0000
 @EXPECT_RET 158
 @END
+
+@TEST asm_fn_elaborates_inst_and_if
+@LEVEL plus
+@FILE main.mw
+@tmpl add_const(reg, imm) {
+    addi reg, reg, imm
+}
+@const ADD_EXTRA = 1
+app @at 0x2006_0000 {
+    @fn entry() -> i32 {
+        return bump(30);
+    }
+    @asm_fn bump(x: i32) -> i32 {
+        @inst add_const(a0, 10)
+        @if ADD_EXTRA {
+            @inst add_const(a0, 2)
+        }
+        ret
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 42
+@END

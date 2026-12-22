@@ -186,6 +186,7 @@ class AsmFnSym:
     scope: Scope
     loc: SourceLoc
     fn_type: TFn | None = None
+    body_scope: Scope | None = None
 
 
 @dataclass
@@ -748,9 +749,29 @@ class PlusCompiler:
                     if scope.kind == "namespace":
                         raise MidwayError("E202", st.loc, "@asm_fn not allowed in namespace")
                     existing = scope.members.get(st.name)
-                    if not (isinstance(existing, AsmFnSym) and existing.loc == st.loc):
+                    if isinstance(existing, AsmFnSym) and existing.loc == st.loc:
+                        sym = existing
+                    else:
                         self._check_member_name(scope, st.name, st.loc)
-                        scope.members[st.name] = AsmFnSym(st.name, st, work_env, scope, st.loc)
+                        sym = AsmFnSym(st.name, st, work_env, scope, st.loc)
+                        scope.members[st.name] = sym
+                    body_scope = Scope(
+                        name=None,
+                        kind=scope.kind,
+                        parent=scope,
+                        module_root=scope.root(),
+                        raw_stmts=list(st.body),
+                        loc=st.loc,
+                    )
+                    scope.children.append(body_scope)
+                    sym.body_scope = body_scope
+                    body_env = LexicalEnv(
+                        scope=body_scope,
+                        params=work_env.params,
+                        parent_env=work_env,
+                        tmpl_scope=work_env.tmpl_scope,
+                    )
+                    self._elaborate_scope(body_scope, body_env)
                     out.append(ElabStmt(st, work_env))
                     continue
 
@@ -1703,13 +1724,13 @@ class PlusCompiler:
             if isinstance(st, AsmFnStmt):
                 sym = env.scope.members[st.name]
                 assert isinstance(sym, AsmFnSym)
+                assert sym.body_scope is not None
                 emit_line_tag(st.loc, pad)
                 add_line(f"{pad}@align 4")
                 add_line(f"{pad}{st.name}:")
                 add_line(f"{pad}{{")
-                body_elab = [ElabStmt(bst, env) for bst in st.body]
-                self._emit_elab_stmts(
-                    body_elab, indent + 1, multi, add_line, emit_line_tag, in_norvc=in_norvc, opt_ctx=None
+                self._emit_scope_body(
+                    sym.body_scope, indent + 1, multi, add_line, emit_line_tag
                 )
                 add_line(f"{pad}}}")
                 continue
