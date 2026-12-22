@@ -298,14 +298,23 @@ and real hardware behavior before freezing the spec for self-hosting.
     `Oasis32/tools/run_mw_tests.py` (wired to CMake `mw_host_tests`),
     validated end-to-end with `internal/bios/src/sd_csd.mw` + `sd_csd_test.mw`
     under both `--opt size` and `--opt basic`.
-- [ ] **Modernize Oasis32 BIOS (`internal/bios/`) with Midway-isms:**
+- [ ] **Modernize Oasis32 BIOS (`internal/bios/`) — Phase A (structure & `sd_csd` `@fn`):**
   - Remove the temporary `oasis32_bios_norelax` target (and `NO_RELAX` option
-    in `Oasis32/cmake/oasis32.cmake`) once bit-comparison is no longer needed.
-  - Modernize `bios_mw`: colocate module rodata with code, wrap routines in
-    per-function `{ ... }` scopes, reference virtual `dpram`/`scratch9` labels
-    directly, and migrate high-level BIOS modules (`bootloader`, `oaxf_rx`,
-    `main`, `input`, `sd`, `sd_csd`, `text`) to Midway Plus `@fn` while
-    keeping `boot`, `abi_dispatch`, and Core 1 `video` hot loops in
+    in `Oasis32/cmake/oasis32.cmake`) now that bit-comparison is complete.
+  - Colocate each module's `rodata` with its `code` (dropping the artificial
+    separate `rodata { ... }` block in `bios_mw.mw`), wrap routines in
+    per-function `{ ... }` scopes, and reference virtual `ram::dpram::*` /
+    `ram::scratch9::*` labels directly instead of raw `BIOS_*_ADDR` constants.
+  - Convert `internal/bios/src/sd_csd.mw` to Midway Plus `@fn` and verify on
+    host (`mw_host_tests` under `--opt size` and `--opt basic`) and hardware
+    (`mw_bios.uf2` + `mw_test_suite-oasis32-boot`).
+- [ ] **Modernize Oasis32 BIOS (`internal/bios/`) — Phase B (`bios_syscalls.mw` & `@fn` migration):**
+  - Add reusable `include/midway/bios_syscalls.mw` exporting typed `@asm_fn`
+    wrappers around BIOS `ecall` services (for BIOS high-level modules, DOS,
+    and user programs).
+  - Migrate high-level BIOS modules (`text`, `oaxf_rx`, `main`, `bootloader`,
+    `input`, `sd`) to Midway Plus `@fn` while keeping multi-return ABI
+    handlers, `boot`, `abi_dispatch`, and Core 1 `video` hot loops in
     Core/`@asm_fn`.
   - Verify full BIOS boot, video, keyboard/mouse, serial OAXF, and SD on
     real Oasis32 hardware.
