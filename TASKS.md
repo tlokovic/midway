@@ -298,7 +298,7 @@ and real hardware behavior before freezing the spec for self-hosting.
     `Oasis32/tools/run_mw_tests.py` (wired to CMake `mw_host_tests`),
     validated end-to-end with `internal/bios/src/sd_csd.mw` + `sd_csd_test.mw`
     under both `--opt size` and `--opt basic`.
-- [ ] **Modernize Oasis32 BIOS (`internal/bios/`) — Phase A (structure & `sd_csd` `@fn`):**
+- [x] **Modernize Oasis32 BIOS (`internal/bios/`) — Phase A (structure & `sd_csd` `@fn`):**
   - Remove the temporary `oasis32_bios_norelax` target (and `NO_RELAX` option
     in `Oasis32/cmake/oasis32.cmake`) now that bit-comparison is complete.
   - Colocate each module's `rodata` with its `code` (dropping the artificial
