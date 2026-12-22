@@ -43,6 +43,10 @@ _CALLEE_SAVED = (
 class SimTrap(Exception):
     """Raised on any architectural, memory, or ABI contract violation."""
 
+    def __init__(self, message: str, *, stdout: bytes = b"") -> None:
+        super().__init__(message)
+        self.stdout = stdout
+
 
 @dataclass(frozen=True)
 class SimResult:
@@ -90,6 +94,41 @@ def run_rv32(
     ram_end = load_addr + min_ram
     out_buf_addr = ram_end - OUT_BUF_SIZE
 
+    def _read_partial_stdout() -> bytes:
+        out_off = out_buf_addr - load_addr
+        raw_len = (
+            mem[out_off]
+            | (mem[out_off + 1] << 8)
+            | (mem[out_off + 2] << 16)
+            | (mem[out_off + 3] << 24)
+        )
+        clamped = min(raw_len, OUT_BUF_MAX_LEN)
+        return bytes(mem[out_off + 4 : out_off + 4 + clamped])
+
+    try:
+        return _exec_rv32(
+            mem=mem,
+            load_addr=load_addr,
+            ram_end=ram_end,
+            out_buf_addr=out_buf_addr,
+            entry=entry,
+            max_steps=max_steps,
+        )
+    except SimTrap as exc:
+        if not exc.stdout:
+            exc.stdout = _read_partial_stdout()
+        raise
+
+
+def _exec_rv32(
+    *,
+    mem: bytearray,
+    load_addr: int,
+    ram_end: int,
+    out_buf_addr: int,
+    entry: int,
+    max_steps: int,
+) -> SimResult:
     regs = [0] * 32
     initial_sp = out_buf_addr & ~0xF
     regs[1] = RET_SENTINEL  # ra

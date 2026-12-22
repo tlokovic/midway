@@ -280,17 +280,24 @@ and real hardware behavior before freezing the spec for self-hosting.
   sign-off gate.
 
 ### Tasks
-- [ ] **Coexistence & target naming conventions (before bulk porting):**
-  - Settle on a clean, consistent naming scheme for coexisting `gas`/`ld` and
-    Midway CMake targets (e.g. `mw_` prefix so Midway targets group cleanly
-    apart from legacy targets in CMake and `oasis_term`, reconciling existing
-    `_mw` targets like `bios_mw`), plus the organizing principle for keeping
-    libs, tests, tools, DOS, and BIOS coexisting cleanly until `gas`/`ld`
-    retirement.
-  - Design and scaffold the parallel Midway `disks/test_suite` boot-image
-    variant (alongside the host `rv32_sim` runner hook) so migrated Tier-1 /
-    DOS / hardware tests can be added incrementally without disturbing the
-    existing `gas`/`ld` `test_suite`.
+- [x] **Coexistence & target naming conventions (before bulk porting):**
+  - Standardize on `mw_` prefix for all coexisting Midway CMake targets
+    (`mw_bios`, `mw_hello_world-oasis32-boot`, `mw_cls-oasis32-exe`,
+    `mw_test_suite-oasis32-boot`, `mw_dos-oasis32-boot`, etc., grouping
+    cleanly in CMake and `oasis_term` alongside `send_mw_*`), renaming
+    existing `_mw` targets (`bios_mw`, `hello_world_mw`, `cls_mw`). Keep
+    `.mw` sources co-located beside legacy `.S` files so retirement is clean
+    deletion.
+  - Switch `Oasis32/cmake/midway.cmake` from `mw_core.py` to `mw_plus.py`
+    (with optional `OASIS32_MIDWAY_OPT` cache variable, default `size`).
+  - Expose partial captured stdout on `rv32_sim.SimTrap` so mid-suite traps
+    still display diagnostic `[PASS]` lines emitted up to the fault.
+  - Port `lib/test_harness` to Midway (`@at ?` shared harness + `test_sink_bios`
+    for hardware + `test_sink_host` for `rv32_sim` diagnostic logging and
+    clean non-zero fail return) and scaffold `mw_test_suite-oasis32-boot` +
+    `Oasis32/tools/run_mw_tests.py` (wired to CMake `mw_host_tests`),
+    validated end-to-end with `internal/bios/src/sd_csd.mw` + `sd_csd_test.mw`
+    under both `--opt size` and `--opt basic`.
 - [ ] **Modernize Oasis32 BIOS (`internal/bios/`) with Midway-isms:**
   - Remove the temporary `oasis32_bios_norelax` target (and `NO_RELAX` option
     in `Oasis32/cmake/oasis32.cmake`) once bit-comparison is no longer needed.
