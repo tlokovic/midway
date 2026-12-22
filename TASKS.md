@@ -356,15 +356,33 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Port `lib/oafs`, `lib/glob`, and `lib/oaxf` + Tier-1 (`oafs_unit_test`,
     `glob_test`) and Tier-2 (`oafs_sd_test`, `glob_sd_test`) suites, wired
     into `tools/run_mw_tests.py` (Tier-1) and `mw_test_suite.mw` (Tier-1/2).
-- [ ] **Port Oasis32 libraries — Wave 4: DOS Support lib (`lib/dos`) & unit tests:**
+- [x] **Port Oasis32 libraries — Wave 4: DOS Support lib (`lib/dos`) & unit tests:**
   - Port `dos_util`, `dos_argv_pack`, `dos_cmdq`, `dos_img_hdr`, and built-in
-    `tool_*` + `dos_util_test` and `dos_tools_test` (deferring demo/app-
-    specific Tier-1 tests in `disks/test_suite/main.S` until those apps are
-    ported).
+    `tool_*` (`dos_tools_basic.mw` + `dos_tools_mut.mw`) + `dos_util_test`
+    and `dos_tools_test` (26/26 host Tier-1 runs + all Tier-1/2/3 suites green
+    on hardware; demo/app-specific Tier-1 tests in `disks/test_suite/main.S`
+    deferred until those apps are ported).
 - [ ] **Port Oasis32 DOS kernel (`disks/dos/`) to Midway:**
-  - Port resident DOS to Midway Plus + Core, verifying full functionality on
-    hardware and measuring resident RAM size under both `--opt size` and
-    `--opt basic` against the 64 KB resident budget.
+  - Target name: `mw_dos-oasis32-boot` coexisting alongside legacy `.S` sources;
+    carry over generous comments from `.S`/`.h` originals.
+  - Ready-to-import Midway Plus libraries under `lib/` (flat `lib/<name>/*.mw`
+    layout, using nullable out-pointer params / structs instead of multi-reg
+    returns): `strings/strings.mw`, `path/path.mw`, `oafs/oafs.mw` (note:
+    requires `@place oafs::bss` + `@place oafs::code`), `glob/glob_match.mw`,
+    `glob/glob_walk.mw`, `dos/dos_util.mw`, `dos/dos_tools_basic.mw`,
+    `dos/dos_tools_mut.mw`, `oaxf/oaxf.mw`, `pack/pack.mw`, `font/font.mw`,
+    plus public headers in `include/midway/` (`bios.mw`, `bios_syscalls.mw`,
+    `devices.mw`, `dos.mw`, `keycodes.mw`, `oa32.mw`, `oaex.mw`).
+  - Language features available: `@offsetof(Type, field[.sub ...])` /
+    `offsetof(...)` and `zext(i32, u8_or_u16)` widening to strictly wider
+    signed integers.
+  - Port resident DOS to Midway Plus + Core (`@asm_fn` for `ecall` trap entry
+    / `os_ecall_handler` and user-program handoff), verifying full
+    functionality on hardware and measuring resident RAM size under both
+    `--opt size` and `--opt basic` against the 64 KB resident budget
+    (`0x2000_0000..0x2001_0000`). Note: Midway `@place` emits whole scopes
+    (no per-function `--gc-sections`), so only `@place` the library scopes
+    resident DOS actually needs (split hot/cold scopes if needed for 64 KB).
 - [ ] **Port DOS tools (`disks/dos/install/`, `/dos/bin/*`) to Midway:**
   - Port DOS-installed utilities to Midway Plus using strictly the public BIOS
     and DOS ABIs (`include/midway/`).
