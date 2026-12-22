@@ -338,7 +338,7 @@ and real hardware behavior before freezing the spec for self-hosting.
     `devices.mw`/`video.mw` (`VIDEO_CTRL_FLAGS_OFF`, `SPRITE_OAM_OFF_*`,
     `SPRITE_PAT_*_OFF`, and evaluating a `Core1State` `@struct` for
     `CMD_*_OFF`), verifying `mw_bios` build & host tests (and hardware sign-off).
-- [ ] **Port Oasis32 libraries — Wave 1: Utility & Format libs (`rand`, `strings`, `path`, `font`, `pack`, `draw`):**
+- [x] **Port Oasis32 libraries — Wave 1: Utility & Format libs (`rand`, `strings`, `path`, `font`, `pack`, `draw`):**
   - Use Midway-idiomatic flat `lib/<name>/<name>.mw` + `<name>_test.mw`
     layout (constants, `@struct`s, and `@at ?` code together; generous
     comments carried over from `.h`/`.S`).
