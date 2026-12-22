@@ -352,7 +352,7 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Port `gapbuf`, `opring`, and `textbuf` + their 3 Tier-1 unit test suites
     (`gapbuf_test`, `opring_test`, `tbuf_test`) to Midway Plus, wired into
     `tools/run_mw_tests.py` and `disks/test_suite/mw_test_suite.mw`.
-- [ ] **Port Oasis32 libraries — Wave 3: Storage, Glob & Serial libs (`oafs`, `glob`, `oaxf`):**
+- [x] **Port Oasis32 libraries — Wave 3: Storage, Glob & Serial libs (`oafs`, `glob`, `oaxf`):**
   - Port `lib/oafs`, `lib/glob`, and `lib/oaxf` + Tier-1 (`oafs_unit_test`,
     `glob_test`) and Tier-2 (`oafs_sd_test`, `glob_sd_test`) suites, wired
     into `tools/run_mw_tests.py` (Tier-1) and `mw_test_suite.mw` (Tier-1/2).
