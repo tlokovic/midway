@@ -405,3 +405,23 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     arguments remain unambiguous).
   - Decide whether a NUL-terminated Core string directive (e.g. `@cstr`) is
     worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
+- [ ] **Midway-idiomatic BIOS & public header layout (after `gas`/`ld` retirement):**
+  - Keep `include/midway/` (public ABI shipped to `/lib/` on Oasis32, enforced
+    by `-I`, zero internal deps) strictly separate from `internal/bios/`, and
+    merge `bios_syscalls.mw` (opt-in `@at ?` wrappers) into `bios.mw` (and
+    similarly `dos_syscalls.mw` into `dos.mw`).
+  - Drop the legacy `internal/bios/include/` vs. `internal/bios/src/` split
+    and reorganize by subject matter around a top-level entry/layout file:
+    - `bios.mw` (top-level Flash layout + absorbed `bios_flash.mw`),
+    - `ram.mw` (whole-chip `scratch8`/`scratch9`/`dpram` virtual map, typing
+      driver state `@static`s like `HidState` and `Core1State` directly),
+    - `hw/` (`rp2350_regs.mw`, `oasis32_pins.mw`),
+    - `core/` (`boot.mw`, `clocks.mw` owning `SYS_CLK_HZ` + PLL setup,
+      `abi_dispatch.mw`, `sys.mw`, `timer.mw`),
+    - `drivers/` (`uart0.mw`, `input.mw`, `sd.mw`, `sd_csd.mw`,
+      `sd_csd_test.mw`, `video.mw`, `font.mw`, `text.mw`, `leds.mw`,
+      `piezo.mw`),
+    - `boot/` (`oaxf_rx.mw`, `bootloader.mw`, `main.mw` absorbing
+      `startup_tune.mw` and `boot_menu_background.mw`).
+  - Dissolve `bios_config.mw` so each driver imports `clocks.mw` and derives
+    its own baud/SPI/PWM/timing constants right beside the code that uses them.
