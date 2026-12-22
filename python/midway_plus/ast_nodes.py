@@ -63,6 +63,13 @@ class AlignofExpr(Expr):
 
 
 @dataclass(frozen=True)
+class OffsetofExpr(Expr):
+    target: TypeExpr
+    fields: tuple[str, ...]
+    loc: SourceLoc
+
+
+@dataclass(frozen=True)
 class BoolLitExpr(Expr):
     value: bool
     loc: SourceLoc

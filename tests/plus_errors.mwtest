@@ -236,6 +236,115 @@ app @at 0x2006_0000 {
 @EXPECT_ERR E711 2
 @END
 
+@TEST err_e701_offsetof_unknown_type
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @u32 @offsetof(NoSuchType, x)
+}
+@output "out.bin" app
+@EXPECT_ERR E701 2
+@END
+
+@TEST err_e706_offsetof_unknown_field
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+app @at 0x2006_0000 {
+    @u32 @offsetof(Pt, y)
+}
+@output "out.bin" app
+@EXPECT_ERR E706 5
+@END
+
+@TEST err_e706_offsetof_unknown_nested_field
+@LEVEL plus
+@FILE main.mw
+@struct Inner {
+    a: u32,
+}
+@struct Outer {
+    inner: Inner,
+}
+app @at 0x2006_0000 {
+    @u32 @offsetof(Outer, inner.b)
+}
+@output "out.bin" app
+@EXPECT_ERR E706 8
+@END
+
+@TEST err_e710_offsetof_non_struct_base
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @u32 @offsetof(u32, x)
+}
+@output "out.bin" app
+@EXPECT_ERR E710 2
+@END
+
+@TEST err_e710_offsetof_non_struct_intermediate
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+app @at 0x2006_0000 {
+    @u32 @offsetof(Pt, x.y)
+}
+@output "out.bin" app
+@EXPECT_ERR E710 5
+@END
+
+@TEST err_e710_fn_offsetof_non_struct
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let o: u32 = offsetof(*Pt, x);
+        return bitcast(i32, o);
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E710 6
+@END
+
+@TEST err_e711_offsetof_in_if_cond
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+@if @offsetof(Pt, x) == 0 {
+    app @at 0x2006_0000 {
+        @u32 1
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E711 4
+@END
+
+@TEST err_e711_offsetof_via_const_in_if
+@LEVEL plus
+@FILE main.mw
+@struct Pt {
+    x: i32,
+}
+@const OFF = @offsetof(Pt, x)
+@if OFF == 0 {
+    app @at 0x2006_0000 {
+        @u32 1
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E711 5
+@END
+
 @TEST err_e712_bare_void_type
 @LEVEL plus
 @FILE main.mw

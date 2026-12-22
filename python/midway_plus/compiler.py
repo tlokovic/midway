@@ -56,6 +56,7 @@ from .ast_nodes import (
     FnStmt,
     FnTypeExpr,
     NamedTypeExpr,
+    OffsetofExpr,
     PrimTypeExpr,
     PtrTypeExpr,
     SizeofExpr,
@@ -991,6 +992,14 @@ class PlusCompiler:
             val = ty.size if isinstance(expr, SizeofExpr) else ty.align
             return _s64(val), True
 
+        if isinstance(expr, OffsetofExpr):
+            if tier == "pure":
+                if allow_nonpure:
+                    return None, True
+                raise MidwayError("E711", expr.loc, "@offsetof not allowed in @if/@elif")
+            val = self._resolve_offsetof(expr.target, expr.fields, env, expr.loc)
+            return _s64(val), True
+
         if isinstance(expr, PathExpr):
             # Recognize `true`/`false`/`null` if not shadowed in scope
             if not expr.rooted and len(expr.parts) == 1:
@@ -1354,6 +1363,26 @@ class PlusCompiler:
         assert isinstance(target, TypeExpr)
         return self._resolve_type_expr(target, env, allow_void=False, require_complete=True)
 
+    def _resolve_offsetof(
+        self, target: TypeExpr, fields: tuple[str, ...], env: LexicalEnv, loc: SourceLoc
+    ) -> int:
+        ty = self._resolve_type_expr(target, env, allow_void=False, require_complete=True)
+        if not isinstance(ty, TStruct):
+            raise MidwayError("E710", loc, f"@offsetof requires a struct type, got {ty}")
+        total = 0
+        cur: MType = ty
+        for fname in fields:
+            if not isinstance(cur, TStruct):
+                raise MidwayError(
+                    "E710", loc, f"cannot access field {fname!r} on non-struct type {cur}"
+                )
+            if fname not in cur.field_map:
+                raise MidwayError("E706", loc, f"unknown field {fname!r} on {cur.name}")
+            rf = cur.field_map[fname]
+            total += rf.offset
+            cur = rf.ty
+        return total
+
     def _resolve_static_type(self, sym: StaticSym) -> MType:
         if sym.resolved_type is not None:
             return sym.resolved_type
@@ -1553,6 +1582,8 @@ class PlusCompiler:
         if isinstance(expr, (SizeofExpr, AlignofExpr)):
             ty = self._resolve_sizeof_target(expr.target, env, expr.loc)
             return str(ty.size if isinstance(expr, SizeofExpr) else ty.align)
+        if isinstance(expr, OffsetofExpr):
+            return str(self._resolve_offsetof(expr.target, expr.fields, env, expr.loc))
         if isinstance(expr, AddrOfExpr):
             return self._lower_path(expr.target, env, multi, top=top)
         if isinstance(expr, PathExpr):

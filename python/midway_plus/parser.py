@@ -23,6 +23,7 @@ from .ast_nodes import (
     FnStmt,
     FnTypeExpr,
     NamedTypeExpr,
+    OffsetofExpr,
     PrimTypeExpr,
     PtrTypeExpr,
     SizeofExpr,
@@ -201,6 +202,19 @@ class PlusParser(CoreParser):
                 raise MidwayError("E710", tok.loc, f"{tok.value} requires a type or named variable")
             self.advance()  # ')'
             return SizeofExpr(target, tok.loc) if is_sizeof else AlignofExpr(target, tok.loc)
+        if tok.kind == "DIR" and tok.value == "@offsetof":
+            self.advance()
+            self.expect("LPAREN", "@offsetof expects '('")
+            if self.peek().kind in ("INT", "STR"):
+                raise MidwayError("E710", tok.loc, "@offsetof requires a struct type")
+            target = self.parse_type()
+            self.expect("COMMA", "@offsetof expects ',' before field path")
+            ftok = self.expect("IDENT", "@offsetof expects field name")
+            fields = tuple(str(ftok.value).split("."))
+            if self.peek().kind != "RPAREN":
+                raise MidwayError("E710", tok.loc, "@offsetof expects a struct field chain")
+            self.advance()  # ')'
+            return OffsetofExpr(target, fields, tok.loc)
         return super()._parse_primary()
 
     # --- Extended Outer Statements ---

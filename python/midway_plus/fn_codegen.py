@@ -41,6 +41,7 @@ from .fn_parser import (
     FnLoopStmt,
     FnMatchStmt,
     FnNullLit,
+    FnOffsetofExpr,
     FnParser,
     FnPathExpr,
     FnReturnStmt,
@@ -388,6 +389,8 @@ class _FnLowererO0:
         if isinstance(expr, FnSizeofExpr):
             ty = self._resolve_sizeof(expr)
             return _s64(ty.align if expr.is_alignof else ty.size)
+        if isinstance(expr, FnOffsetofExpr):
+            return _s64(self.compiler._resolve_offsetof(expr.type_arg, expr.fields, self.env, expr.loc))
         if isinstance(expr, FnPathExpr):
             if not expr.rooted and len(expr.parts) == 1:
                 loc_sym = self._lookup_local(expr.parts[0])
@@ -452,7 +455,7 @@ class _FnLowererO0:
     def _is_untyped_int_expr(self, expr: FnExpr) -> bool:
         if isinstance(expr, FnIntLit):
             return True
-        if isinstance(expr, FnSizeofExpr):
+        if isinstance(expr, (FnSizeofExpr, FnOffsetofExpr)):
             return True
         if isinstance(expr, FnPathExpr):
             if not expr.rooted and len(expr.parts) == 1:
@@ -1014,6 +1017,15 @@ class _FnLowererO0:
         if isinstance(expr, FnSizeofExpr):
             ty = self._resolve_sizeof(expr)
             val = ty.align if expr.is_alignof else ty.size
+            target = expected if (isinstance(expected, TPrim) and expected.is_int) else TPrim("u32")
+            lo, hi = int_range(target)
+            if val < lo or val > hi:
+                raise MidwayError("E609", expr.loc, f"{val} out of range for {target}")
+            self._emit(f"li t0, {val}", expr.loc)
+            return target
+
+        if isinstance(expr, FnOffsetofExpr):
+            val = self.compiler._resolve_offsetof(expr.type_arg, expr.fields, self.env, expr.loc)
             target = expected if (isinstance(expected, TPrim) and expected.is_int) else TPrim("u32")
             lo, hi = int_range(target)
             if val < lo or val > hi:

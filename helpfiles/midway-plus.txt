@@ -21,7 +21,7 @@ Normative error codes [E###] are cataloged in `help midway-errors`.
 --------------------------------------
   1.1 Additional Directives, Keywords & Terminators
     - Additional outer '@' directives & builtins:
-        @fn  @asm_fn  @struct  @type  @static  @sizeof  @alignof
+        @fn  @asm_fn  @struct  @type  @static  @sizeof  @alignof  @offsetof
     - Inner @fn lexical rules (zero '@' sigils inside @fn):
         * Statements inside @fn are ';'-terminated; newlines and comments
           (//, /* ... */) are treated as ordinary whitespace.
@@ -30,8 +30,8 @@ Normative error codes [E###] are cataloged in `help midway-errors`.
             for       loop      match     break     continue  return
             null      true      false     fn        void      bool
             u8        i8        u16       i16       u32       i32
-            sizeof    alignof   zext      sext      trunc     bitcast
-            ptr_to_u32          u32_to_ptr
+            sizeof    alignof   offsetof  zext      sext      trunc
+            bitcast   ptr_to_u32          u32_to_ptr
         * Reserved-word separation: outer reserved words (RISC-V mnemonics,
           registers, CSRs) are reserved only in the outer assembly layer;
           inner @fn bare keywords are reserved only inside @fn (so 'loop:'
@@ -61,16 +61,17 @@ Normative error codes [E###] are cataloged in `help midway-errors`.
       In outer assembly (li, @u32, etc.), typed @consts evaluate to their
       underlying integer value (false = 0, true = 1). '&NAME' and assignment
       to NAME are errors [E807].
-    - Type-level constants (@sizeof / @alignof):
-      @sizeof(...) and @alignof(...) form a type-level constant tier between
-      Core pure constants and layout-time expressions. Type-level constants
-      (pure constants plus @sizeof/@alignof) are evaluated after @if/@inst
-      elaboration and before layout: they are valid in [T; N] array bounds,
-      @struct field arrays, match patterns, @const, layout-time expressions
-      (@at, @align, @fill), data directives, @static initializers, and inside
-      @fn. They are NOT pure constants, so any expression depending on
-      @sizeof/@alignof (directly, via @const, or via a @tmpl parameter) is
-      invalid in @if/@elif conditions [E711].
+    - Type-level constants (@sizeof / @alignof / @offsetof):
+      @sizeof(...), @alignof(...), and @offsetof(...) form a type-level
+      constant tier between Core pure constants and layout-time expressions.
+      Type-level constants (pure constants plus @sizeof/@alignof/@offsetof)
+      are evaluated after @if/@inst elaboration and before layout: they are
+      valid in [T; N] array bounds, @struct field arrays, match patterns,
+      @const, layout-time expressions (@at, @align, @fill), data directives,
+      @static initializers, instruction immediates/offsets, and inside @fn.
+      They are NOT pure constants, so any expression depending on
+      @sizeof/@alignof/@offsetof (directly, via @const, or via a @tmpl
+      parameter) is invalid in @if/@elif conditions [E711].
     - Untyped constants inside @fn:
       Untyped pure and type-level constants adopt their contextual integer
       type with compile-time range checking [E609]. Untyped layout-dependent
@@ -100,6 +101,13 @@ Normative error codes [E###] are cataloged in `help midway-errors`.
     (sizeof(vram::text_buf)), rejecting arbitrary runtime expressions
     (sizeof(a + b), sizeof("abc")) [E710]. sizeof(arr) returns N * sizeof(T),
     not 4.
+
+    @offsetof(Type, field[.sub ...]) (outer layer) and
+    offsetof(Type, field[.sub ...]) (inside @fn) evaluate to the byte offset
+    of a field (or nested struct field chain) within a @struct type (resolving
+    transparent @type aliases). Unknown base types are [E701], unknown fields
+    are [E706], and non-struct base or intermediate field types are [E710].
+    (v1 supports struct field chains only, not array indexing.)
 
     Type aliases (@type): transparent/structural aliases for any type,
     including function-signature types (inline fn(...) types are also valid

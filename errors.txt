@@ -79,8 +79,8 @@ E706 Unknown or duplicate struct field name
 E707 Structs cannot be passed, returned, or assigned by value
 E708 Invalid struct literal (missing fields without '..', or invalid context)
 E709 Invalid @static initializer
-E710 @sizeof/@alignof requires a type or named variable/field
-E711 @sizeof/@alignof is not allowed in @if/@elif conditions
+E710 Invalid @sizeof/@alignof/@offsetof target
+E711 @sizeof/@alignof/@offsetof is not allowed in @if/@elif conditions
 E712 'void' is only valid as '*void'
 E713 Cannot take address of fixed-size array (&arr); use arr or &arr[0]
 

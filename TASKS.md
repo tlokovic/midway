@@ -319,21 +319,25 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Verify full BIOS boot, video, keyboard/mouse, serial OAXF, and SD on
     real Oasis32 hardware.
 - [ ] **Side-quest: `@offsetof` / `offsetof` builtin & BIOS struct-offset polish:**
-  - Spec `@offsetof(Type.field[.sub ...])` (outer assembly) and
-    `offsetof(Type.field[.sub ...])` (inside `@fn`) in
+  - Spec `@offsetof(Type, field[.sub ...])` (outer assembly) and
+    `offsetof(Type, field[.sub ...])` (inside `@fn`) in
     `midway/helpfiles/midway-plus.txt` as a type-level constant alongside
-    `@sizeof` / `@alignof` (same `[E711]` rule in `@if`; invalid type/field
-    diagnostic under `E7xx`).
+    `@sizeof` / `@alignof` (struct field chains only in v1, resolving `@type`
+    aliases; same `[E711]` rule in `@if`; `[E701]` unknown type, `[E706]`
+    unknown field, `[E710]` non-struct base or intermediate field; broaden
+    `E710`/`E711` wording in `errors.txt` and `helpfiles/midway-errors.txt`).
   - Add data-driven conformance tests in `midway/tests/structs.mwtest` and
-    `midway/tests/plus_errors.mwtest` (including nested structs and assembly
-    `lw rd, @offsetof(T, f)(rs1)` usage).
+    `midway/tests/plus_errors.mwtest` (including nested structs, `@type`
+    aliases, `@fn` `offsetof(...)`, and assembly `lw rd, @offsetof(T, f)(rs1)`
+    usage).
   - Implement in `midway/python/midway_plus/` and confirm 100% conformance pass.
-  - Polish Oasis32 BIOS & public headers to replace duplicated `*_OFF_*`
-    constants with `@offsetof(...)`: `input.mw` (`HID_OFF_*` -> `HidState`),
+  - Polish Oasis32 BIOS & public headers to remove redundant `*_OFF_*`
+    constants and use `@offsetof(...)` directly at call sites (keeping
+    `devices.mw` pure Core): `input.mw` (`HID_OFF_*` -> `HidState`),
     `bios.mw`/`uart0.mw` (`SERIAL_STATS_OFF_*` -> `SerialStats`),
-    `devices.mw`/`video.mw` (`VIDEO_CTRL_FLAGS_OFF`, `SPRITE_OAM_OFF_*`, and
-    evaluating a `Core1State` `@struct` for `CMD_*_OFF`), verifying `mw_bios`
-    on hardware.
+    `devices.mw`/`video.mw` (`VIDEO_CTRL_FLAGS_OFF`, `SPRITE_OAM_OFF_*`,
+    `SPRITE_PAT_*_OFF`, and evaluating a `Core1State` `@struct` for
+    `CMD_*_OFF`), verifying `mw_bios` build & host tests (and hardware sign-off).
 - [ ] **Port Oasis32 libraries & Tier-1 / DOS unit tests (dual-target host + hardware):**
   - Establish the shared `@at ?` dual-target test pattern so pure logic tests
     run both host-side via `rv32_sim.py` (under `--opt size` and `--opt basic`)

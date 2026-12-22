@@ -160,3 +160,94 @@ app @at 0x2006_0000 {
 @RUN out.bin 0x2006_0000
 @EXPECT_RET 76
 @END
+
+@TEST structs_offsetof_outer_and_nested
+@LEVEL plus
+@FILE main.mw
+@struct Mixed {
+    a: u8,       // off 0
+    b: u16,      // off 2
+    c: u32,      // off 4
+    d: u8,       // off 8
+}
+
+@struct Small {
+    x: u8,       // off 0
+    y: u8,       // off 1
+}
+
+@struct Outer {
+    s: Small,    // off 0
+    m: Mixed,    // off 4
+    tail: u16,   // off 16
+}
+
+@type OuterAlias = Outer
+
+ns {
+    @struct Inner {
+        a: u8,   // off 0
+        b: u32,  // off 4
+    }
+}
+
+@const OFF_M_C = @offsetof(Outer, m.c)
+@assert OFF_M_C == 8
+
+img @at 0x2006_0000 {
+    @u32 @offsetof(Mixed, a), @offsetof(Mixed, b), @offsetof(Mixed, c), @offsetof(Mixed, d)
+    @u32 @offsetof(Outer, s.x), @offsetof(Outer, s.y), @offsetof(Outer, m.c), @offsetof(Outer, tail)
+    @u32 @offsetof(OuterAlias, m.d), @offsetof(ns::Inner, b)
+}
+@output "out.bin" img
+@EXPECT_HEX out.bin
+00 00 00 00  02 00 00 00  04 00 00 00  08 00 00 00
+00 00 00 00  01 00 00 00  08 00 00 00  10 00 00 00
+0C 00 00 00  04 00 00 00
+@END
+
+@TEST structs_offsetof_asm_and_fn
+@LEVEL plus
+@FILE main.mw
+@struct Inner {
+    tag: u8,     // off 0
+    val: u32,    // off 4
+}
+
+@struct Outer {
+    head: u16,   // off 0
+    in: Inner,   // off 4
+    tail: u16,   // off 12
+}
+
+@type OuterAlias = Outer
+
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let o = Outer {
+            head: 1,
+            in: Inner { tag: 2, val: 30 },
+            tail: 7,
+        };
+        let sum: u32 = read_fields(&o);                 // 37
+        const OFF_VAL: u32 = offsetof(Outer, in.val);   // 8
+        const OFF_TAIL: u32 = offsetof(OuterAlias, tail); // 12
+        let extra: u32 = 0;
+        match OFF_VAL {
+            offsetof(Outer, in.val) => { extra = OFF_TAIL; }
+            _ => { extra = 0; }
+        }
+        return bitcast(i32, sum + OFF_VAL + extra);     // 37 + 8 + 12 = 57
+    }
+
+    @asm_fn read_fields(p: *Outer) -> u32 {
+        lw   t0, @offsetof(Outer, in.val)(a0)
+        lhu  t1, @offsetof(OuterAlias, tail)(a0)
+        add  a0, t0, t1
+        ret
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 57
+@END

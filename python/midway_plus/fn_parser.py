@@ -60,6 +60,7 @@ _FN_KEYWORDS = frozenset(
         "i32",
         "sizeof",
         "alignof",
+        "offsetof",
         "zext",
         "sext",
         "trunc",
@@ -368,6 +369,13 @@ class FnSizeofExpr(FnExpr):
     is_alignof: bool
     type_arg: TypeExpr | None  # if unambiguous type or named path
     expr_arg: FnExpr | None    # if field path (e.g. s.f) or invalid expr
+    loc: SourceLoc
+
+
+@dataclass(frozen=True)
+class FnOffsetofExpr(FnExpr):
+    type_arg: TypeExpr
+    fields: tuple[str, ...]
     loc: SourceLoc
 
 
@@ -756,6 +764,10 @@ class FnParser:
         if tok.kind == "KW" and tok.value in ("true", "false"):
             self.advance()
             return FnBoolLit(tok.value == "true", tok.loc)
+        if tok.kind == "KW" and tok.value in ("sizeof", "alignof"):
+            return self._parse_sizeof(is_alignof=(tok.value == "alignof"))
+        if tok.kind == "KW" and tok.value == "offsetof":
+            return self._parse_offsetof()
         if tok.kind in ("IDENT", "COLONCOLON"):
             p = self._parse_path()
             return FnPathExpr(p.rooted, p.parts, p.loc)
@@ -898,6 +910,8 @@ class FnParser:
                 return FnNullLit(tok.loc)
             if kw in ("sizeof", "alignof"):
                 return self._parse_sizeof(is_alignof=(kw == "alignof"))
+            if kw == "offsetof":
+                return self._parse_offsetof()
             if kw in ("zext", "sext", "trunc", "bitcast", "u32_to_ptr"):
                 self.advance()
                 self.expect("LPAREN", f"{kw} expects '('")
@@ -946,6 +960,22 @@ class FnParser:
         if isinstance(e, FnFieldExpr):
             return FnSizeofExpr(is_alignof, None, e, loc)
         raise MidwayError("E710", loc, "sizeof/alignof requires a type or named variable/field")
+
+    def _parse_offsetof(self) -> FnOffsetofExpr:
+        loc = self.advance().loc  # offsetof
+        self.expect("LPAREN", "offsetof expects '('")
+        if self.peek().kind in ("INT", "STR"):
+            raise MidwayError("E710", loc, "offsetof requires a struct type")
+        ty = self.parse_type()
+        self.expect("COMMA", "offsetof expects ',' before field path")
+        fields = [str(self.expect("IDENT", "offsetof expects field name").value)]
+        while self.peek().kind == "DOT":
+            self.advance()
+            fields.append(str(self.expect("IDENT", "offsetof expects field name after '.'").value))
+        if self.peek().kind != "RPAREN":
+            raise MidwayError("E710", loc, "offsetof expects a struct field chain")
+        self.advance()
+        return FnOffsetofExpr(ty, tuple(fields), loc)
 
     def _parse_struct_lit(self, path: PathExpr) -> FnStructLitExpr:
         self.expect("LBRACE")
