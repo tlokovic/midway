@@ -614,6 +614,20 @@ app @at 0x2006_0000 {
 @EXPECT_ERR E810 4
 @END
 
+@TEST err_e810_same_width_zext_to_signed
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let x: u16 = 5;
+        let y: i16 = zext(i16, x);
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E810 4
+@END
+
 @TEST err_e810_bitcast_bool
 @LEVEL plus
 @FILE main.mw

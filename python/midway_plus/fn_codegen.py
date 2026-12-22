@@ -1491,8 +1491,8 @@ class _FnLowererO0:
         sty = self._gen_expr(expr.operand, None)
 
         if op == "zext":
-            if not (isinstance(tty, TPrim) and tty.is_unsigned):
-                raise MidwayError("E810", expr.loc, f"zext target must be unsigned int, got {tty}")
+            if not (isinstance(tty, TPrim) and tty.is_int):
+                raise MidwayError("E810", expr.loc, f"zext target must be an integer, got {tty}")
             if isinstance(sty, TPrim) and sty.name == "bool":
                 return tty
             if not (isinstance(sty, TPrim) and sty.is_unsigned and sty.size < tty.size):

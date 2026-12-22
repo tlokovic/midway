@@ -287,8 +287,8 @@ Normative error codes [E###] are cataloged in `help midway-errors`.
           mismatched pointers are [E808]).
         * null adopts any *T or function-pointer type.
     - Conversion builtins (bare inside @fn; invalid args/widths are [E810]):
-        zext(T, x)       Zero-extend unsigned int to strictly wider unsigned
-                         int (also permits bool -> any unsigned int).
+        zext(T, x)       Zero-extend unsigned int to strictly wider integer
+                         (signed or unsigned; also permits bool -> any int).
         sext(T, x)       Sign-extend signed int to strictly wider signed int.
         trunc(T, x)      Truncate int to strictly narrower int of same
                          signedness. (Same-width zext/sext/trunc is [E810].)

@@ -183,3 +183,23 @@ img @at 0x2006_0000 {
 @EXPECT_HEX out.bin
 34 12
 @END
+
+@TEST types_zext_to_wider_signed
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let b: u8 = 0xFE;         // 254
+        let h: u16 = 0x8001;      // 32769
+        let flag: bool = true;    // 1
+        let s16: i16 = zext(i16, b);
+        let s32_a: i32 = zext(i32, b);
+        let s32_b: i32 = zext(i32, h);
+        let s32_f: i32 = zext(i32, flag);
+        return sext(i32, s16) + s32_a + s32_b + s32_f; // 254 + 254 + 32769 + 1 = 33278
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 33278
+@END
