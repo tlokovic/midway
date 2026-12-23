@@ -425,11 +425,11 @@ and real hardware behavior before freezing the spec for self-hosting.
     bundle list in `disks/dos/CMakeLists.txt` (omitting `page`, starting with
     Wave 1 `mw_*` tools + remaining legacy `.S` tools, replacing one by one
     as later waves land).
-- [ ] **Port DOS tools — Wave 2: File, archive, font & transfer utilities (`help`, `font`, `pack`, `unpack`, `dl`, `ul`):**
+- [x] **Port DOS tools — Wave 2: File, archive, font & transfer utilities (`help`, `font`, `pack`, `unpack`, `dl`, `ul`):**
   - Port `help`, `font`, `pack`, `unpack`, `dl`, and `ul` to Midway Plus
     using strictly public BIOS/DOS ABIs and unified `memmap`, and switch
     `mw_dos` bundle entries to `mw_*`.
-- [ ] **Port DOS tools — Wave 3: `er` (+ `er_parse` Tier-1 tests) & `serialterm`:**
+- [x] **Port DOS tools — Wave 3: `er` (+ `er_parse` Tier-1 tests) & `serialterm`:**
   - Port `er` (`er.mw`, `er_parse.mw`, `er_parse_test.mw` wired into
     `run_mw_tests.py` & `mw_test_suite.mw`) and `serialterm` (`serialterm.mw`),
     and switch `mw_dos` bundle entries to `mw_*`.
@@ -437,12 +437,26 @@ and real hardware behavior before freezing the spec for self-hosting.
     it; before `gas`/`ld` retirement, optionally review `page_layout.S` to
     decide whether its word-wrap routine is worth salvaging or leaving in
     git history.)*
-- [ ] **Port DOS tools — Wave 4: Full-screen editors (`ed` + 3 Tier-1 test suites, `fontedit`):**
+- [x] **Port DOS tools — Wave 4: Full-screen editors (`ed` + 3 Tier-1 test suites, `fontedit`):**
   - Port `ed` (`ed.mw`, `ed_view.mw`, `ed_ui.mw`, `ed_state.mw` +
     `ed_view_test.mw`, `ed_ui_test.mw`, `ed_state_test.mw` wired into
     `run_mw_tests.py` & `mw_test_suite.mw`) and `fontedit` (`fontedit.mw`
     using `@incbin "sample_text.txt"`), completing the 100% Midway `mw_dos`
     install bundle.
+- [ ] **Cleanup: Retire redundant `*_OFF_*` / `*_SIZE` constants & struct-comment noise (bit-identical):**
+  - Audit Midway modules across Oasis32 for `*_OFF_*` and `*_SIZE` constants
+    that duplicate `@struct` layouts, replacing call sites with `@offsetof` /
+    `offsetof` and `@sizeof` / `sizeof`.
+  - Keep `*_OFF_*` / `*_SIZE` constants only where genuinely important (e.g.,
+    wire/file-format boundaries or non-struct regions) and call out any kept
+    constants explicitly to the user.
+  - Clean up redundant struct field comments: remove byte-offset annotations
+    except where important, and avoid documenting fixed concrete values (e.g.,
+    `version: u8, // 1`) unless that exact value is mandated (otherwise
+    describe the format/meaning).
+  - Verify 100% bit-identical output across all rebuilt Midway binaries
+    (`mw_bios`, `mw_dos`, `mw_test_suite`, all `mw_*` DOS tools) and all
+    host Tier-1 tests.
 - [ ] **Port `itty` (`itty/oasis32/`) to Midway (straight-across Core port):**
   - Straight-across raw assembly port to Midway Core (using Midway's layout
     directives, no need to rewrite to `@fn` or `@asm_fn` — can match the
@@ -453,6 +467,9 @@ and real hardware behavior before freezing the spec for self-hosting.
 - [ ] **Retire `gas`/`ld` toolchain (once soaked; independent of Stage 3):**
   - After BIOS, DOS, tools, `test_suite`, and `itty` have soaked on hardware,
     remove legacy `.S`/`.ld.S` sources and `gas`/`ld` CMake build plumbing.
+  - Evaluate merging `bios.mw` + `bios_syscalls.mw` and `dos.mw` +
+    `dos_syscalls.mw` (so clients import a single public ABI module per layer
+    with opt-in `@at ?` syscall wrappers).
 
 ---
 
