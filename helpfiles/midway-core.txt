@@ -187,8 +187,10 @@ identical output (`help midway-plus`). Normative error codes referenced as
       - Preserves the exact symbol kind (label, @const, @tmpl, or scope) with
         zero layout cost (missing/invalid target is [E307]).
       - @use <scope_path>::* excludes reserved scope properties (start, end,
-        size) and private @import bindings of <scope_path>. Duplicate or
-        conflicting names introduced by @use in the same scope are [E308].
+        size), private @import bindings of <scope_path>, and double-underscore
+        internal names (__*). Explicit @use <scope_path>::__name remains
+        allowed. Duplicate or conflicting names introduced by @use in the same
+        scope are [E308].
       - @use is a Stratum-1 compile-time alias, not a reference: it does not
         force an unused @at ? target to be placed, and it resolves only
         against static declarations and static labels (not symbols created

@@ -492,3 +492,38 @@ app @at 0x2006_0000 {
 @RUN out.bin 0x2006_0000
 @EXPECT_RET 42
 @END
+
+@TEST multi_scope_wildcard_use_strings
+@LEVEL plus
+@FILE main.mw
+lib @import "lib.mw"
+app @at 0x2006_0000 {
+    @fn entry() -> i32 {
+        let a: *u8 = lib::get_a();
+        let b: *u8 = lib::get_b();
+        return zext(i32, a[0]) + zext(i32, b[0]); // 'A'(65) + 'B'(66) = 131
+    }
+    @align 4
+    @place lib::core
+    @align 4
+    @place lib::extra
+}
+@output "out.bin" app
+@FILE lib.mw
+// Two @at ? scopes in one module both hoist string literals (__mw_str_1 under
+// --opt size); wildcard @use on both must not collide on __mw_* symbols.
+core @at ? {
+    @fn get_a() -> *u8 {
+        return "Alpha";
+    }
+}
+extra @at ? {
+    @fn get_b() -> *u8 {
+        return "Beta";
+    }
+}
+@use core::*
+@use extra::*
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 131
+@END

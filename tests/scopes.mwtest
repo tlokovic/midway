@@ -134,3 +134,27 @@ app @at 0x2001_0000 {
 13 00 00 00                 // vec: nop (at +4)
 F5 BF                       // c.j vec (-4 from +8)
 @END
+
+@TEST use_wildcard_skips_dunder
+@LEVEL core
+@FILE main.mw
+// Wildcard @use <scope>::* excludes __-prefixed internal names so colliding
+// __* helpers across scopes do not trigger [E308]; explicit @use still works.
+a {
+    @const X = 0x11
+    @const __priv = 0xAA
+}
+b {
+    @const Y = 0x22
+    @const __priv = 0xBB
+}
+app @at 0x2000 {
+    @use a::*
+    @use b::*
+    priv_a @use a::__priv
+    @u8 X, Y, priv_a
+}
+@output "out.bin" app
+@EXPECT_HEX out.bin
+11 22 AA                    // a::X, b::Y, explicit a::__priv
+@END

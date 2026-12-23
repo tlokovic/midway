@@ -394,16 +394,19 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Verified on hardware (`mw_dos.oasis32-boot`), 26/26 host Tier-1 runs green;
     under `--opt size`, `app` = 40,388 B + `ram_bss` = 20,740 B = 61,128 B /
     65,536 B (+4,408 B stack headroom >= 4,096 B).
-- [ ] **Side-quest: Fix multi-scope wildcard `@use` collision on compiler-generated `__mw_*` labels (`--opt size`):**
-  - When a single `.mw` module has multiple `@at ?` scopes that both hoist
-    string literals (and/or emit outlined `__mw_save_s*`/`__mw_restore_s*`
-    stubs) under `--opt size`, `@use scope1::*; @use scope2::*` collides on
-    `__mw_str_1` with `[E308]`.
-  - Add a conformance test in `midway/tests/` covering two `@at ?` scopes in
-    one module with hoisted strings/stubs and wildcard `@use` for both.
-  - Fix in `midway/python/midway_plus/` (e.g., module-unique or scope-qualified
-    internal `__mw_*` names, or isolating synthesized `__mw_*` symbols so they
-    are not exported by wildcard `@use`) and confirm 100% conformance pass.
+- [x] **Side-quest: Exclude `__`-prefixed names from wildcard `@use <scope>::*` in Midway Core:**
+  - Rule (RAM-friendly for native Oasis32 `mwa`): `@use <scope_path>::*`
+    excludes double-underscore internal names (`__*`), while explicit
+    `@use <scope_path>::__name` remains allowed. Eliminates `[E308]`
+    collisions on compiler-generated `__mw_str_*` / `__mw_save_s*` /
+    `__mw_restore_s*` labels across multiple `@at ?` scopes (and across
+    modules) with zero extra sub-scopes or symbol-table overhead in `mwa`.
+  - Document in `midway/helpfiles/midway-core.txt` (§3.4 `@use`).
+  - Add Core (`tests/scopes.mwtest`) and Plus (`tests/fn.mwtest`) conformance
+    tests covering conflicting `__*` names and multi-scope `--opt size`
+    string pools with wildcard `@use`.
+  - Implement in `midway/python/midway_core/assembler.py` (`_apply_use`) and
+    confirm 100% conformance pass.
   - Simplify the explicit `@use` lists in `Oasis32/lib/dos/dos_util.mw` and
     `Oasis32/lib/oafs/oafs.mw` back to `@use core::*; @use code::*` /
     `@use extra::*; @use code::*` and re-verify `mw_host_tests` + `mw_dos_bundle`.

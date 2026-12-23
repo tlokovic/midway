@@ -564,7 +564,7 @@ class Assembler:
             # Index labels inside target if it's a layout scope with static labels
             self._preindex_static_labels(target)
             for k, sym in list(target.members.items()):
-                if isinstance(sym, ImportSym) or k in _RESERVED_MEMBERS:
+                if isinstance(sym, ImportSym) or k in _RESERVED_MEMBERS or k.startswith("__"):
                     continue
                 if k in scope.members:
                     if scope.members[k] is not sym:
