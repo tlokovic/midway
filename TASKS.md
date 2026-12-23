@@ -526,7 +526,7 @@ stacks and ergonomic, type-safe heap / arena allocation.
     `*void -> *T`. Eliminates any need for a `heapfree` keyword.
 - **Explicit `<scope_path>::new` syntactic sugar (Midway Plus):**
   - Reserve `new` as a keyword in Midway Plus; require an explicit scope/module
-    qualifier (Option A: no bare `new(...)`, zero `@use` interaction).
+    qualifier (no bare `new(...)`, zero `@use` interaction).
   - `<scope_path>::new(T)` -> `bitcast(*T, <scope_path>::alloc(sizeof(T)))`
     (returns `*T`, or `null` on OOM).
   - `<scope_path>::new(T, count)` ->
@@ -536,9 +536,15 @@ stacks and ergonomic, type-safe heap / arena allocation.
     identically for `heap::new(Node)`, `arena::new(Token, n)`, or any
     module/scope exposing `alloc(u32) -> *void`, with zero Midway Core changes.
 - **Opt-in `lib/heap/heap.mw` library (Oasis32):**
-  - `heap::init(start, end)`, `heap::alloc(bytes) -> *void` (4/8-byte aligned,
-    returns `null` on OOM), `heap::free(ptr: *void)` (null-safe, coalescing
-    free list). Pure `@at ?` library, 100% Tier-1 testable on `rv32_sim`.
+  - `heap::init(start, end)`, `heap::alloc(bytes) -> *void` (4-byte aligned,
+    returns `null` on OOM), `heap::free(ptr: *void)` (null-safe).
+  - v1 algorithm: **K&R-style address-ordered singly-linked free list** with
+    first-fit splitting and immediate bidirectional coalescing. 4-byte
+    allocated header (`size | ALLOC_BIT`), 8-byte minimum block (`next` stored
+    in free payload), bounds/alignment/`ALLOC_BIT` validation on `free(ptr)` to
+    guard against double-free or corrupt pointers. Pure `@at ?` library, 100%
+    Tier-1 testable on `rv32_sim` (split, exact-fit, coalesce left/right/both,
+    OOM, null/double-free).
 - **Canonical unified `memmap` layout pattern (virtual memory-map diagram):**
   - Add virtual anchored scopes to `dos.mw` (`dos_ram @at 0x2000_0000..0x2001_0000 {}`
     and `tpa @at 0x2001_0000..0x2007_2000 {}`, matching `bios.mw`'s `user_ram` /
