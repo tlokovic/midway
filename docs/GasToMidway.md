@@ -38,7 +38,37 @@ into Midway Core (`.mw`). For full normative rules, see
 8. **Static declarations cannot live inside `@if` or `@tmpl` (`E501`):** For conditional constants, use ternary `@const X = COND ? A : B`.
 9. **Parenthesized memory offsets:** Midway supports arbitrary expressions in memory operands, e.g. `lw t0, (BASE + 4)(s0)`, and bare `(rs1)` for RV32A atomics (`lr.w t0, (s0)`).
 
-## 3. Useful CLI Flags (`python/mw_core.py`)
+## 3. Canonical Unified `memmap` Layout Pattern (Replacing Linker Scripts)
+
+Instead of separate `.ld.S` sections and manual `*_BASE`/`*_END` constants,
+lay out a program's entire RAM window inside one virtual `memmap` scope and
+`@displace` only its loaded `app` sub-scope into `@output`:
+
+```midway
+memmap @at dos::memmap::tpa::start..dos::memmap::tpa::end {
+    app {
+        @place main
+        // ...other code/rodata scopes...
+        @align 4
+    }
+    bss @align 4 {              // optional; omit if zero BSS
+        @place my_bss
+        @align 4
+    }
+    stack @at ..dos::memmap::tpa::end {}
+}
+@assert memmap::stack::size >= 16 * 1024, "Need >= 16 KB stack"
+
+exe @at 0 {
+    @inst oaex::exe_file(memmap::app, main::entry)
+}
+@output "mw_tool.oasis32-exe" exe
+```
+
+- Programs with a dynamic heap insert `heap @at ..(dos::memmap::tpa::end - STACK_BUDGET) @align 4 {}` before `stack` and initialize `stk::set_bounds(memmap::stack::start, memmap::stack::end)` / `heap::init(memmap::heap::start, memmap::heap::end)`.
+- Prefer scope properties (`dos::memmap::tpa::start`/`::end`/`::size`) over hardcoded addresses, and use `@assert`s to enforce headroom and alignment invariants.
+
+## 4. Useful CLI Flags (`python/mw_core.py`)
 
 - `-I <dir>` — add `@import` search directory (repeatable; Oasis32 CMake passes `include/midway` and `lib`).
 - `--out-dir <dir>` — redirect relative `@output` files.
