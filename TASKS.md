@@ -570,12 +570,21 @@ stacks and ergonomic, type-safe heap / arena allocation.
     before binding `scope::start` (eliminating repetitive `@align 4` before
     every `@place` in libraries and unified `memmap` layouts).
 - **Canonical unified `memmap` layout pattern (virtual memory-map diagram):**
-  - Add virtual anchored scopes to `dos.mw` (`dos_ram @at 0x2000_0000..0x2001_0000 {}`
-    and `tpa @at 0x2001_0000..0x2007_2000 {}`, matching `bios.mw`'s `user_ram` /
-    `vram`).
-  - Programs lay out their entire RAM window in a single `memmap @at dos::tpa::start..dos::tpa::end`
-    scope sequencing `app { ... }`, `bss { ... }`, `heap @at ..(dos::tpa::end - STACK_BUDGET) {}`,
-    and `stack @at ..dos::tpa::end {}` (using Midway Core's existing `@at ..<end>`).
+  - Public `memmap` scopes live inline in `bios.mw` and `dos.mw` and expose
+    *only* the memory callers are allowed to use:
+    - `bios::memmap` (`user_ram @at 0x2000_0000..0x2007_2000`, `vram @at
+      0x2007_2000..0x2008_0000` with typed `@static` framebuffer/text/OAM).
+    - `dos::memmap` (`tpa @at 0x2001_0000..bios::memmap::user_ram::end`,
+      hiding resident `dos_ram` from DOS executables).
+  - BIOS and DOS use the same pattern privately (`internal_memmap` in
+    `bios_ram.mw` for `flash`/`scratch8`/`scratch9`/`dpram`, avoiding `[E308]`
+    with `@use bios::*; @use ram::*`; resident 64 KB `memmap` in `mw_dos.mw`
+    and `tpa_scratch` in `dos_defs.mw`).
+  - Downstream programs lay out their entire RAM window in a single
+    `memmap @at dos::memmap::tpa::start..dos::memmap::tpa::end` scope
+    sequencing `app { ... }`, `bss @align 4 { ... }`,
+    `heap @at ..(dos::memmap::tpa::end - STACK_BUDGET) @align 4 {}`, and
+    `stack @at ..dos::memmap::tpa::end {}`.
   - The output file displaces only `memmap::app` (`@inst oaex::exe_file(memmap::app, main::entry)`),
     so the emitted payload and virtual RAM regions come from one single source of
     truth, with compile-time `[E404]` / `@assert memmap::heap::size >= MIN_HEAP`
@@ -612,10 +621,22 @@ stacks and ergonomic, type-safe heap / arena allocation.
   - Implement K&R address-ordered coalescing free-list allocator calling
     `stack::check()` as a best-effort guard in `alloc`/`free`, fatal default
     on OOM/corrupt-free + soft/testable variants + host/hardware Tier-1 tests.
-- [ ] **Adopt unified `memmap` layout in `dos.mw` & representative Oasis32 programs:**
-  - Add `dos::dos_ram` / `dos::tpa` virtual scopes to `dos.mw` and convert
-    representative DOS executables / boot images to the unified `memmap`
-    pattern (`memmap::app`, `memmap::bss`, `memmap::heap`, `memmap::stack`).
+- [x] **Standardize BIOS & DOS on public/internal `memmap` scopes (bit-for-bit verified):**
+  - Wrap public `user_ram`/`vram` inside `bios::memmap` in `include/midway/bios.mw`
+    and add `dos::memmap::tpa` (derived from `bios::memmap::user_ram::end`) in
+    `include/midway/dos.mw`.
+  - Wrap BIOS private `flash`/`scratch8`/`scratch9`/`dpram` inside
+    `internal_memmap` in `internal/bios/include/bios_ram.mw` (anchoring
+    `scratch8` at `bios::memmap::vram::end`).
+  - Convert resident DOS (`disks/dos/mw_dos.mw` + `dos_defs.mw` `tpa_scratch`)
+    and all existing Oasis32 callers to the new `memmap` paths and verify
+    100% SHA-256 bit-for-bit identical output binaries (`mw_bios.bin`,
+    `mw_dos_kernel`, `mw_dos`, `mw_test_suite`, `mw_cls`, `mw_hello_world`)
+    plus 30/30 host Tier-1 runs.
+- [ ] **Adopt unified `memmap` layout in representative Oasis32 programs:**
+  - Convert representative DOS executables / boot images (`cls.mw`,
+    `hello_world.mw`, `mw_test_suite.mw`) to the unified `memmap` pattern
+    (`memmap::app`, `memmap::bss`, `memmap::heap`, `memmap::stack`).
 - [ ] **(Optional / Future) Compiler `--stack-check` prologue bounds checking:**
   - Automatically emit `stack::check()` (or inline `sp` bounds check) in `@fn`
     prologues when `--stack-check` is enabled.

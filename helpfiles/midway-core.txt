@@ -158,9 +158,11 @@ identical output (`help midway-plus`). Normative error codes referenced as
         [name] @at <range> @align <n> { ... }
         name @align <n> { ... }   // inside a layout scope only [E202]
       Declares the scope's required start alignment once on the scope itself
-      (forbidden on namespace scopes [E202]). Before binding <scope>::start
-      (whether entered directly or placed via @place), pc is advanced (zero-
-      padded in the enclosing scope if emitted) to the next multiple of <n>.
+      (forbidden on namespace scopes [E202]). For floating-start scopes
+      (@at ?, name @align, or @at ..<end>), pc is advanced (zero-padded in
+      the enclosing scope if emitted) to the next multiple of <n> before
+      binding <scope>::start. For explicit-start scopes (@at <start>[..<end>]),
+      @align <n> asserts that <start> is already a multiple of <n> [E407].
 
     Enforced layout invariants (fatal errors on violation):
       1. end >= start for every resolved layout scope [E404].

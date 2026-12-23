@@ -625,3 +625,13 @@ app @at 0x1000..0x1004 {
 @output "out.bin" app
 @EXPECT_ERR E404 3
 @END
+
+@TEST err_E407_explicit_start_unaligned
+@LEVEL core
+@FILE main.mw
+app @at 0x1001..0x1008 @align 4 {
+    @u32 0xAABBCCDD
+}
+@output "out.bin" app
+@EXPECT_ERR E407 1
+@END

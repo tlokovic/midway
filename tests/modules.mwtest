@@ -90,3 +90,27 @@ a @import "a.mw"
 0F                          // a::A_VAL = 15
 04 83 02 81                 // ping(4) -> pong(3) -> ping(2) -> pong(1) -> ping(0)
 @END
+
+@TEST diamond_import_layout_postorder
+@LEVEL plus
+@FILE main.mw
+base @import "base.mw"
+mid  @import "mid.mw"
+app @at 0x2006_0000 {
+    @fn entry() -> i32 {
+        return bitcast(i32, mid::memmap::window::size);
+    }
+}
+@output "out.bin" app
+@FILE base.mw
+memmap {
+    region @at 0x2000_0000..0x2000_0100 {}
+}
+@FILE mid.mw
+base @import "base.mw"
+memmap {
+    window @at 0x2000_0040..base::memmap::region::end {}
+}
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 192
+@END

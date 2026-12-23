@@ -189,7 +189,7 @@ CC 00 00 00                 // trailer::start = 0x2000_000C, padded to 0x2000_00
 @TEST scope_align_anchored_explicit_start
 @LEVEL core
 @FILE main.mw
-app @at 0x1001..0x1008 @align 4 {
+app @at 0x1004..0x1008 @align 4 {
     @u32 0xAABBCCDD
 }
 @assert app::start == 0x1004

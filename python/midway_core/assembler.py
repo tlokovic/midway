@@ -879,13 +879,17 @@ class Assembler:
                 assert start_val is not None
                 if parent_pc is not None and start_val < parent_pc:
                     raise MidwayError("E406", scope.loc, f"start 0x{start_val:X} < pc 0x{parent_pc:X}")
+                if align_n > 1 and (start_val % align_n) != 0:
+                    raise MidwayError(
+                        "E407", scope.loc, f"explicit start 0x{start_val:X} not aligned to {align_n}"
+                    )
             else:
                 assert parent_pc is not None
                 start_val = parent_pc
-            if align_n > 1:
-                rem = start_val % align_n
-                if rem != 0:
-                    start_val += align_n - rem
+                if align_n > 1:
+                    rem = start_val % align_n
+                    if rem != 0:
+                        start_val += align_n - rem
             scope.start = start_val
 
             if scope.at_end_expr is not None:
@@ -958,12 +962,16 @@ class Assembler:
                     assert c_start is not None
                     if c_start < scope.pc:
                         raise MidwayError("E406", child.loc)
+                    if align_n > 1 and (c_start % align_n) != 0:
+                        raise MidwayError(
+                            "E407", child.loc, f"explicit start 0x{c_start:X} not aligned to {align_n}"
+                        )
                 else:
                     c_start = scope.pc
-                if align_n > 1:
-                    rem = c_start % align_n
-                    if rem != 0:
-                        c_start += align_n - rem
+                    if align_n > 1:
+                        rem = c_start % align_n
+                        if rem != 0:
+                            c_start += align_n - rem
                 if c_start > scope.pc:
                     gap = c_start - scope.pc
                     scope.layout_items.append(LayoutItem("pad", scope.pc, gap, child.loc))

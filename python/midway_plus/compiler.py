@@ -345,11 +345,10 @@ class PlusCompiler:
             module_root=None,
             loc=SourceLoc(display_name, 1),
             file_path=abs_path,
-            mod_index=len(self.module_order),
+            mod_index=len(self.modules),
             raw_stmts=list(stmts),
         )
         self.modules[key] = mod
-        self.module_order.append(mod)
 
         cur_dir = abs_path.parent
         for st in stmts:
@@ -360,6 +359,8 @@ class PlusCompiler:
                 self._check_member_name(mod, st.alias, st.loc)
                 mod.members[st.alias] = ImportSym(st.alias, target_mod, st.loc)
 
+        # Append in DFS post-order so imported modules always precede their importers
+        self.module_order.append(mod)
         return mod
 
     # --- Pass P0b: Stratum-1 Static Indexing ---
@@ -1464,7 +1465,7 @@ class PlusCompiler:
 
         if multi:
             add_line("__mods {")
-            for mod in reversed(self.module_order):
+            for mod in self.module_order:
                 add_line(f"  m{mod.mod_index} {{")
                 self._emit_scope_body(
                     mod, indent=2, multi=True, add_line=add_line, emit_line_tag=emit_line_tag
