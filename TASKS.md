@@ -565,10 +565,13 @@ stacks and ergonomic, type-safe heap / arena allocation.
     Tier-1 testable on `rv32_sim` (split, exact-fit, coalesce left/right/both,
     OOM, null/double-free).
 - **Optional `@align <N>` decoration on scope declarations (Midway Core):**
-  - Support `name @at ? @align <N> { ... }` (and anchored scopes) so a scope
-    author declares its required alignment once and `@place` aligns `pc`
-    before binding `scope::start` (eliminating repetitive `@align 4` before
-    every `@place` in libraries and unified `memmap` layouts).
+  - Start-only alignment on scope headers: floating-start scopes (`name @at ?
+    @align <N>`, `name @align <N>`, `name @at ..<end> @align <N>`) advance/pad
+    `pc` to the next multiple of `<N>` before binding `scope::start` (default
+    remains `@align 1` everywhere); explicit-start scopes (`@at <start>[..<end>]
+    @align <N>`) assert `(start % N) == 0` (`[E407]` on violation).
+  - Aggregate regions that need a word-multiple total size (e.g., `app` or
+    word-zeroed `bss`) place an explicit trailing `@align 4` inside that scope.
 - **Canonical unified `memmap` layout pattern (virtual memory-map diagram):**
   - Public `memmap` scopes live inline in `bios.mw` and `dos.mw` and expose
     *only* the memory callers are allowed to use:
@@ -580,6 +583,12 @@ stacks and ergonomic, type-safe heap / arena allocation.
     `bios_ram.mw` for `flash`/`scratch8`/`scratch9`/`dpram`, avoiding `[E308]`
     with `@use bios::*; @use ram::*`; resident 64 KB `memmap` in `mw_dos.mw`
     and `tpa_scratch` in `dos_defs.mw`).
+  - Style conventions settled during BIOS/DOS rollout: prefer scope properties
+    (`dos::memmap::tpa::start`/`::end`/`::size`) over legacy `*_BASE`/`*_END`
+    constants (`EXE_RAM_*` retired); avoid repeating hardcoded addresses in
+    comments above `@at` scopes and use `@assert`s to document and enforce
+    derived sizes and alignment invariants (e.g., `size == 392 * 1024`,
+    `(end & 15) == 0`).
   - Downstream programs lay out their entire RAM window in a single
     `memmap @at dos::memmap::tpa::start..dos::memmap::tpa::end` scope
     sequencing `app { ... }`, `bss @align 4 { ... }`,
@@ -636,7 +645,10 @@ stacks and ergonomic, type-safe heap / arena allocation.
 - [ ] **Adopt unified `memmap` layout in representative Oasis32 programs:**
   - Convert representative DOS executables / boot images (`cls.mw`,
     `hello_world.mw`, `mw_test_suite.mw`) to the unified `memmap` pattern
-    (`memmap::app`, `memmap::bss`, `memmap::heap`, `memmap::stack`).
+    (`memmap::app`, `memmap::bss`, `memmap::heap`, `memmap::stack` with
+    trailing `@align 4` inside `app`/`bss` where needed, `@assert`s for
+    headroom/sizes, and `stk::set_bounds`/`heap::init` where applicable).
+  - Verify all builds + `run_mw_tests.py` + hardware `mw_test_suite`.
 - [ ] **(Optional / Future) Compiler `--stack-check` prologue bounds checking:**
   - Automatically emit `stack::check()` (or inline `sp` bounds check) in `@fn`
     prologues when `--stack-check` is enabled.
