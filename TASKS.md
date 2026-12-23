@@ -476,6 +476,11 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
   - Support array literal initializers (`[1, 2, 3]`) for inner `@fn` `static`
     (and optionally stack `let`) declarations, matching outer `@static`.
+  - Support optional `@align <N>` decoration on scope declarations (e.g.,
+    `code @at ? @align 4 { ... }` / `bss @at ? @align 4 { ... }`) so a scope
+    author declares its required alignment once and `@place` aligns `pc`
+    before binding `scope::start` (eliminating repetitive `@align 4` before
+    every `@place`).
 - [ ] **Midway-idiomatic Oasis32 repository layout (after `gas`/`ld` retirement):**
   - Reorganize Oasis32 around subsystem `public/` vs. `private/` boundaries
     (enforced strictly by `-I`, with `/lib/` on Oasis32 packaged from
@@ -534,6 +539,20 @@ stacks and ergonomic, type-safe heap / arena allocation.
   - `heap::init(start, end)`, `heap::alloc(bytes) -> *void` (4/8-byte aligned,
     returns `null` on OOM), `heap::free(ptr: *void)` (null-safe, coalescing
     free list). Pure `@at ?` library, 100% Tier-1 testable on `rv32_sim`.
+- **Canonical unified `memmap` layout pattern (virtual memory-map diagram):**
+  - Add virtual anchored scopes to `dos.mw` (`dos_ram @at 0x2000_0000..0x2001_0000 {}`
+    and `tpa @at 0x2001_0000..0x2007_2000 {}`, matching `bios.mw`'s `user_ram` /
+    `vram`).
+  - Programs lay out their entire RAM window in a single `memmap @at dos::tpa::start..dos::tpa::end`
+    scope sequencing `app { ... }`, `bss { ... }`, `heap @at ..(dos::tpa::end - STACK_BUDGET) {}`,
+    and `stack @at ..dos::tpa::end {}` (using Midway Core's existing `@at ..<end>`).
+  - The output file displaces only `memmap::app` (`@inst oaex::exe_file(memmap::app, main::entry)`),
+    so the emitted payload and virtual RAM regions come from one single source of
+    truth, with compile-time `[E404]` / `@assert memmap::heap::size >= MIN_HEAP`
+    overflow checks.
+  - Startup binds `stk::set_limit(memmap::stack::start)` (safely pinning the
+    floor at the heap/stack boundary regardless of `argv` size at `tpa::end`)
+    and `heap::init(memmap::heap::start, memmap::heap::end)`.
 - **Non-goal:** `stacknew` / `alloca` dropped (fixed-size stack objects already
   work via `let x: T;`; runtime-sized `alloca` would require frame-pointer mode
   and isn't worth the complexity).
@@ -551,3 +570,7 @@ stacks and ergonomic, type-safe heap / arena allocation.
 - [ ] **Opt-in `--stack-check` prologue bounds checking & `lib/stack/stack.mw`:**
   - Spec `--stack-check` flag and `stack::limit` / `stack::overflow` contract,
     add `.mwtest` coverage, and implement in `midway/python/midway_plus/`.
+- [ ] **Adopt unified `memmap` layout in `dos.mw` & representative Oasis32 programs:**
+  - Add `dos::dos_ram` / `dos::tpa` virtual scopes to `dos.mw` and convert
+    representative DOS executables / boot images to the unified `memmap`
+    pattern (`memmap::app`, `memmap::bss`, `memmap::heap`, `memmap::stack`).
