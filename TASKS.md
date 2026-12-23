@@ -476,52 +476,78 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
   - Support array literal initializers (`[1, 2, 3]`) for inner `@fn` `static`
     (and optionally stack `let`) declarations, matching outer `@static`.
-- [ ] **Midway-idiomatic BIOS & public header layout (after `gas`/`ld` retirement):**
-  - Keep `include/midway/` (public ABI shipped to `/lib/` on Oasis32, enforced
-    by `-I`, zero internal deps) strictly separate from `internal/bios/`, and
-    merge `bios_syscalls.mw` (opt-in `@at ?` wrappers) into `bios.mw` (and
-    similarly `dos_syscalls.mw` into `dos.mw`).
-  - Drop the legacy `internal/bios/include/` vs. `internal/bios/src/` split
-    and reorganize by subject matter around a top-level entry/layout file:
-    - `bios.mw` (top-level Flash layout + absorbed `bios_flash.mw`),
-    - `ram.mw` (whole-chip `scratch8`/`scratch9`/`dpram` virtual map, typing
-      driver state `@static`s like `HidState` and `Core1State` directly),
-    - `hw/` (`rp2350_regs.mw`, `oasis32_pins.mw`),
-    - `core/` (`boot.mw`, `clocks.mw` owning `SYS_CLK_HZ` + PLL setup,
-      `abi_dispatch.mw`, `sys.mw`, `timer.mw`),
-    - `drivers/` (`uart0.mw`, `input.mw`, `sd.mw`, `sd_csd.mw`,
-      `sd_csd_test.mw`, `video.mw`, `font.mw`, `text.mw`, `leds.mw`,
-      `piezo.mw`),
-    - `boot/` (`oaxf_rx.mw`, `bootloader.mw`, `main.mw` absorbing
-      `startup_tune.mw` and `boot_menu_background.mw`).
-  - Dissolve `bios_config.mw` so each driver imports `clocks.mw` and derives
-    its own baud/SPI/PWM/timing constants right beside the code that uses them.
+- [ ] **Midway-idiomatic Oasis32 repository layout (after `gas`/`ld` retirement):**
+  - Reorganize Oasis32 around subsystem `public/` vs. `private/` boundaries
+    (enforced strictly by `-I`, with `/lib/` on Oasis32 packaged from
+    `bios/public/`, `dos/public/`, and `lib/` excluding `*_test.mw`):
+    - `bios/public/` — BIOS client modules (merging `bios_syscalls.mw` opt-in
+      `@at ?` wrappers into `bios.mw`, plus `devices.mw`, `keycodes.mw`, `oa32.mw`),
+    - `bios/private/` — BIOS implementation organized by subject matter
+      (`bios.mw` top-level Flash layout + absorbed `bios_flash.mw`, `ram.mw`
+      whole-chip `scratch8`/`scratch9`/`dpram` map with typed driver `@static`s,
+      `hw/`, `core/` with `clocks.mw` dissolving `bios_config.mw`, `drivers/`,
+      `boot/`),
+    - `dos/public/` — DOS client modules (`dos.mw` absorbing `dos_syscalls.mw`,
+      `oaex.mw`, `dos_util.mw`),
+    - `dos/private/` — resident DOS kernel implementation (`mw_dos.mw`,
+      `dos_defs.mw`, `console.mw`, `prompt.mw`, `ui.mw`, `disk.mw`,
+      `launch.mw`, `cmd.mw`, `syscall.mw`),
+    - `dos/tools/` — `/dos/bin/*` utilities packaged in the DOS install bundle,
+    - `lib/<name>/` — general libraries (one flat subdir per library, no
+      `public/`/`private/` split inside `lib/<name>/`, entry `<name>.mw`),
+    - `boot_images/<name>/` — non-DOS boot images (`hardware_demo`, `test_suite`, etc.),
+    - `apps/<name>/` — standalone DOS executables not packaged with DOS,
+    - `docs/helpfiles/` — centralized helpfiles (for GitHub browsing & `audit_helpfiles.py`).
+  - Keep unit tests (`*_test.mw`) immediately adjacent to the source files
+    they test (excluded from `/lib/` packaging).
 
 ## EXPLICIT_HEAP_STACK: Explicit Heap and Stack Control
 
-Idea: provide special modules `stack` and `heap`.  `stack` makes explicit the bounds
-of the stack (for detecting overflow and underflow), while `heap` allows opt-in
-malloc-like heap allocation.
+Opt-in memory-management primitives that let Midway Plus programs stay 100%
+bare-metal by default (zero runtime cost) or explicitly enable bounds-checked
+stacks and ergonomic, type-safe heap / arena allocation.
 
-`stack::set_bounds(start, end)` would set the stack region (growing down from `end-1`).
-The bounds would default to the maximal user memory size (in DOS, the TPA region), but
-`set_bounds` would be used to establish clearer boundaries. `stack::push` and `stack::pop`
-would do bounds-checked push and pop, and @fn's would use them by default. Raw assembly
-would be encouraged but not required to use them.
+### Settled Design
+- **Opt-in stack bounds checking (`--stack-check`):**
+  - Off by default (zero overhead in tight builds like 64 KB DOS).
+  - When enabled, `@fn` frame prologues check `sp` against a minimal structural
+    runtime contract (`stack::limit` / `stack::overflow` trap).
+  - `stack::set_limit(low_addr)` / `stack::set_size(bytes)` configures only the
+    lower bound (safe to call from inside `@fn` without relocating an active
+    stack top).
+- **One-way implicit `*T -> *void` coercion (Midway Plus):**
+  - Allows passing any `*T` to `heap::free(ptr: *void)` (and other generic
+    `*void` APIs) with zero casts, while continuing to forbid implicit
+    `*void -> *T`. Eliminates any need for a `heapfree` keyword.
+- **Explicit `<scope_path>::new` syntactic sugar (Midway Plus):**
+  - Reserve `new` as a keyword in Midway Plus; require an explicit scope/module
+    qualifier (Option A: no bare `new(...)`, zero `@use` interaction).
+  - `<scope_path>::new(T)` -> `bitcast(*T, <scope_path>::alloc(sizeof(T)))`
+    (returns `*T`, or `null` on OOM).
+  - `<scope_path>::new(T, count)` ->
+    `bitcast(*T, <scope_path>::alloc(count * sizeof(T)))` (`count: u32`,
+    supports both compile-time and runtime counts; returns `*T`).
+  - Type-checks `<scope_path>::alloc` normally as `fn(u32) -> *void`—works
+    identically for `heap::new(Node)`, `arena::new(Token, n)`, or any
+    module/scope exposing `alloc(u32) -> *void`, with zero Midway Core changes.
+- **Opt-in `lib/heap/heap.mw` library (Oasis32):**
+  - `heap::init(start, end)`, `heap::alloc(bytes) -> *void` (4/8-byte aligned,
+    returns `null` on OOM), `heap::free(ptr: *void)` (null-safe, coalescing
+    free list). Pure `@at ?` library, 100% Tier-1 testable on `rv32_sim`.
+- **Non-goal:** `stacknew` / `alloca` dropped (fixed-size stack objects already
+  work via `let x: T;`; runtime-sized `alloca` would require frame-pointer mode
+  and isn't worth the complexity).
 
-(Alternative: `stack::set_size()` if changing the upper bound of the stack is too tricky.)
-
-`heap::init(start, end)` would reserve the specified region for a malloc-like heap.
-`heap::alloc(bytes) -> *void` would reserve the specified amount, and `heap::free(*void)`
-would reclaim it.
-
-Alternative: Special Midway-supported functions `heap::new(Type) -> *Type`, `heap::free(*type)`
-to simplify pointer casting and size management.  (To get a block of raw bytes you'd do `heap::new([u8; 100])`.)
-These would obviously be special constructs, since Midway functions don't support taking types as
-parameters.  So maybe we'd make them look more like `sizeof`/`alignof` than module-scoped functions,
-e.g. `heapnew(Type)`, `heapfree(Type)`
-
-Optional: could we support something like C's alloca, e.g. `stacknew(Type) -> *Type`?  I believe
-during the Midway development we made some choices that depended on the stack *not* changing in the
-middle of a function, so we'd have to be careful.  I'm not sure what's involved.  But it's something
-to look into.
+### Tasks
+- [ ] **Midway Plus implicit `*T -> *void` coercion & `<scope>::new(T [, count])`:**
+  - Spec in `midway/helpfiles/midway-plus.txt` (including reserved keyword `new`
+    and explicit `<scope>::new` lowering rules).
+  - Add conformance tests in `midway/tests/` (single object, runtime count,
+    multiple allocators in one file, type errors on missing/mismatched `alloc`,
+    implicit `*T -> *void` and rejected `*void -> *T`).
+  - Implement in `midway/python/midway_plus/`.
+- [ ] **Oasis32 `lib/heap/heap.mw` & Tier-1 unit tests (`heap_test.mw`):**
+  - Implement coalescing free-list allocator + host/hardware Tier-1 tests.
+- [ ] **Opt-in `--stack-check` prologue bounds checking & `lib/stack/stack.mw`:**
+  - Spec `--stack-check` flag and `stack::limit` / `stack::overflow` contract,
+    add `.mwtest` coverage, and implement in `midway/python/midway_plus/`.
