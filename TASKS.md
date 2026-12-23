@@ -362,27 +362,51 @@ and real hardware behavior before freezing the spec for self-hosting.
     and `dos_tools_test` (26/26 host Tier-1 runs + all Tier-1/2/3 suites green
     on hardware; demo/app-specific Tier-1 tests in `disks/test_suite/main.S`
     deferred until those apps are ported).
-- [ ] **Port Oasis32 DOS kernel (`disks/dos/`) to Midway:**
-  - Target name: `mw_dos-oasis32-boot` coexisting alongside legacy `.S` sources;
-    carry over generous comments from `.S`/`.h` originals.
-  - Ready-to-import Midway Plus libraries under `lib/` (flat `lib/<name>/*.mw`
-    layout, using nullable out-pointer params / structs instead of multi-reg
-    returns): `strings/strings.mw`, `path/path.mw`, `oafs/oafs.mw` (note:
-    requires `@place oafs::bss` + `@place oafs::code`), `glob/glob_match.mw`,
-    `glob/glob_walk.mw`, `dos/dos_util.mw`, `dos/dos_tools_basic.mw`,
-    `dos/dos_tools_mut.mw`, `oaxf/oaxf.mw`, `pack/pack.mw`, `font/font.mw`,
-    plus public headers in `include/midway/` (`bios.mw`, `bios_syscalls.mw`,
-    `devices.mw`, `dos.mw`, `keycodes.mw`, `oa32.mw`, `oaex.mw`).
-  - Language features available: `@offsetof(Type, field[.sub ...])` /
-    `offsetof(...)` and `zext(i32, u8_or_u16)` widening to strictly wider
-    signed integers.
-  - Port resident DOS to Midway Plus + Core (`@asm_fn` for `ecall` trap entry
-    / `os_ecall_handler` and user-program handoff), verifying full
-    functionality on hardware and measuring resident RAM size under both
-    `--opt size` and `--opt basic` against the 64 KB resident budget
-    (`0x2000_0000..0x2001_0000`). Note: Midway `@place` emits whole scopes
-    (no per-function `--gc-sections`), so only `@place` the library scopes
-    resident DOS actually needs (split hot/cold scopes if needed for 64 KB).
+- [x] **Port Oasis32 DOS kernel (`disks/dos/`) to Midway:**
+  - Target & packaging: add `KERNEL_ONLY` option to `oasis32_add_midway_boot`
+    in `cmake/midway.cmake` and wire `oasis32_add_install_bundle(TARGET mw_dos ...)`
+    in `disks/dos/CMakeLists.txt` so `mw_dos.oasis32-boot` is a full drop-in
+    bundled image (resident kernel + LBA 128 OAFS install volume with
+    `/dos/bin/*`, `banner.txt`, `helpfiles/*.txt`) coexisting alongside legacy
+    `.S` sources.
+  - File layout: flat in `disks/dos/` (`mw_dos.mw` top-level entry + 64 KB
+    layout + `@output`, `dos_defs.mw`, `console.mw`, `prompt.mw`, `ui.mw`,
+    `disk.mw`, `cmd.mw`, `launch.mw`, `syscall.mw`); carry over generous
+    comments from `.S`/`.h` originals.
+  - Scope split: split `lib/dos/dos_util.mw` into a resident-safe `core`
+    scope (`dos_validate_img_header`, `dos_cmdq_pop_line`,
+    `dos_cmdq_split_semi`, `dos_argv_pack`, `dos_util_err_str`) and a `code`
+    scope for cold-tool helpers (updating `dos_util_test.mw` and
+    `mw_test_suite.mw` to `@place` both), so resident DOS avoids pulling dead
+    cold-tool code into the 64 KB window (and similarly split `lib/oafs/oafs.mw`
+    into `code` + `extra`).
+  - Ready-to-import Midway Plus libraries under `lib/`: `strings/strings.mw`,
+    `path/path.mw`, `oafs/oafs.mw` (`@place oafs::bss` + `@place oafs::code`),
+    `dos/dos_util.mw` (`@place dos_util::core`), plus public headers in
+    `include/midway/` (`bios.mw`, `bios_syscalls.mw`, `devices.mw`, `dos.mw`,
+    `keycodes.mw`, `oa32.mw`, `oaex.mw`).
+  - Architecture: Core / `@asm_fn` for `_start`/BSS zero, `dos_ecall_handler`
+    dispatch, `dos_exe_invoke` (`s0`–`s11` save + `sp` swap), and the VRAM
+    boot-image trampoline (`@at dev::VIDEO_SPRITE_PAT_BASE` + `@displace` in
+    `app` with `@assert tramp::end <= DOS_TRAMP_SECTOR_BUF`); Midway Plus
+    `@fn` for `console`, `prompt`, `ui`, `disk`, `cmd`, `launch` pre-flight/
+    post-exit, and `syscall` handlers.
+  - Verified on hardware (`mw_dos.oasis32-boot`), 26/26 host Tier-1 runs green;
+    under `--opt size`, `app` = 40,388 B + `ram_bss` = 20,740 B = 61,128 B /
+    65,536 B (+4,408 B stack headroom >= 4,096 B).
+- [ ] **Side-quest: Fix multi-scope wildcard `@use` collision on compiler-generated `__mw_*` labels (`--opt size`):**
+  - When a single `.mw` module has multiple `@at ?` scopes that both hoist
+    string literals (and/or emit outlined `__mw_save_s*`/`__mw_restore_s*`
+    stubs) under `--opt size`, `@use scope1::*; @use scope2::*` collides on
+    `__mw_str_1` with `[E308]`.
+  - Add a conformance test in `midway/tests/` covering two `@at ?` scopes in
+    one module with hoisted strings/stubs and wildcard `@use` for both.
+  - Fix in `midway/python/midway_plus/` (e.g., module-unique or scope-qualified
+    internal `__mw_*` names, or isolating synthesized `__mw_*` symbols so they
+    are not exported by wildcard `@use`) and confirm 100% conformance pass.
+  - Simplify the explicit `@use` lists in `Oasis32/lib/dos/dos_util.mw` and
+    `Oasis32/lib/oafs/oafs.mw` back to `@use core::*; @use code::*` /
+    `@use extra::*; @use code::*` and re-verify `mw_host_tests` + `mw_dos_bundle`.
 - [ ] **Port DOS tools (`disks/dos/install/`, `/dos/bin/*`) to Midway:**
   - Port DOS-installed utilities to Midway Plus using strictly the public BIOS
     and DOS ABIs (`include/midway/`).
@@ -427,13 +451,19 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
 - [ ] **Layout map & size report (`--map` / `--size`):** Emit scope addresses,
   byte sizes, and RAM slack summary from `mw_core.py` (bringing build-report
   parity with `gas`/`ld`'s `.map` and `.size.txt`).
-- [ ] **Monotonic shrinking & RVC compression (when chasing 64 KB DOS budget):**
-  Add monotonic shrinking for forward `li` in Pass C1 across Python and
-  Oasis32; evaluate whether opt-in RVC auto-compression is also worthwhile for
-  hand-written Core assembly (beyond `@fn` codegen's direct `c.*` emission).
-  Also tighten `--opt size` `@fn` codegen for expression-stack binary ops
-  (avoiding `c.mv t1, t0; c.mv t0, t3; op t0, t0, t1` shuffles when
-  `op t0, t3, t0` works directly) and emit `c.li rd, -1` for `0xFFFF_FFFF`.
+- [ ] **Monotonic shrinking, RVC compression & `--opt size` codegen tightening (reclaiming 64 KB DOS headroom):**
+  - Pass C1 monotonic shrinking for forward `li` across Python and Oasis32;
+    evaluate opt-in RVC auto-compression for hand-written Core assembly
+    (beyond `@fn` codegen's direct `c.*` emission).
+  - Direct call-argument lowering in `--opt size` `@fn` codegen: load simple
+    local/constant/register arguments directly into `a0`–`a7` instead of
+    spilling every multi-argument call to `sp` via `c.swsp` and immediately
+    reloading via `c.lwsp`.
+  - Eliminate redundant expression-stack/branch register shuffles (`c.mv t1, t0;
+    c.mv t0, t3; op t0, t0, t1` -> `op t0, t3, t0`; `c.mv t0, t3; bne t0, t1`
+    -> `bne t3, t1`) and emit `c.li rd, -1` for `0xFFFF_FFFF`.
+  - Evaluate whole-program (cross-scope) static string literal deduplication
+    beyond the existing per-scope `str_pool` dedup under `--opt size`.
 - [ ] **Spec ergonomics follow-ups (evaluate during Stage 2):**
   - Decide whether RV32 mnemonics and CSR names (`sub`, `sh`, `or`, `mtvec`,
     etc.) need to be globally reserved in outer declaration positions, or
@@ -463,3 +493,32 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
       `startup_tune.mw` and `boot_menu_background.mw`).
   - Dissolve `bios_config.mw` so each driver imports `clocks.mw` and derives
     its own baud/SPI/PWM/timing constants right beside the code that uses them.
+
+## EXPLICIT_HEAP_STACK: Explicit Heap and Stack Control
+
+Idea: provide special modules `stack` and `heap`.  `stack` makes explicit the bounds
+of the stack (for detecting overflow and underflow), while `heap` allows opt-in
+malloc-like heap allocation.
+
+`stack::set_bounds(start, end)` would set the stack region (growing down from `end-1`).
+The bounds would default to the maximal user memory size (in DOS, the TPA region), but
+`set_bounds` would be used to establish clearer boundaries. `stack::push` and `stack::pop`
+would do bounds-checked push and pop, and @fn's would use them by default. Raw assembly
+would be encouraged but not required to use them.
+
+(Alternative: `stack::set_size()` if changing the upper bound of the stack is too tricky.)
+
+`heap::init(start, end)` would reserve the specified region for a malloc-like heap.
+`heap::alloc(bytes) -> *void` would reserve the specified amount, and `heap::free(*void)`
+would reclaim it.
+
+Alternative: Special Midway-supported functions `heap::new(Type) -> *Type`, `heap::free(*type)`
+to simplify pointer casting and size management.  (To get a block of raw bytes you'd do `heap::new([u8; 100])`.)
+These would obviously be special constructs, since Midway functions don't support taking types as
+parameters.  So maybe we'd make them look more like `sizeof`/`alignof` than module-scoped functions,
+e.g. `heapnew(Type)`, `heapfree(Type)`
+
+Optional: could we support something like C's alloca, e.g. `stacknew(Type) -> *Type`?  I believe
+during the Midway development we made some choices that depended on the stack *not* changing in the
+middle of a function, so we'd have to be careful.  I'm not sure what's involved.  But it's something
+to look into.
