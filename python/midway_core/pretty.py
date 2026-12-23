@@ -175,20 +175,25 @@ def emit_expanded_module(asm: Assembler, mod: Scope) -> str:
 
     def emit_at_header(st: ScopeStmt, env: LexicalEnv) -> str:
         name_part = f"{st.name} " if st.name else ""
+        align_part = (
+            f"@align {format_expr(st.align_expr, env, top=True)} "
+            if st.align_expr is not None
+            else ""
+        )
         if st.at_kind == "pending":
-            return f"{name_part}@at ? {{"
+            return f"{name_part}@at ? {align_part}{{"
         if st.at_kind == "range":
             if st.start_expr is not None and st.end_expr is not None:
                 s = format_expr(st.start_expr, env, top=True)
                 e = format_expr(st.end_expr, env, top=True)
-                return f"{name_part}@at {s}..{e} {{"
+                return f"{name_part}@at {s}..{e} {align_part}{{"
             if st.start_expr is not None:
                 s = format_expr(st.start_expr, env, top=True)
-                return f"{name_part}@at {s} {{"
+                return f"{name_part}@at {s} {align_part}{{"
             assert st.end_expr is not None
             e = format_expr(st.end_expr, env, top=True)
-            return f"{name_part}@at ..{e} {{"
-        return f"{name_part}{{"
+            return f"{name_part}@at ..{e} {align_part}{{"
+        return f"{name_part}{align_part}{{"
 
     def emit_stmts(elab_stmts: list[Any], indent: int) -> None:
         pad = "  " * indent

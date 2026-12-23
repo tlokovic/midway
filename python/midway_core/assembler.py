@@ -191,6 +191,7 @@ class Scope:
     is_pending_root: bool = False
     at_start_expr: Expr | None = None
     at_end_expr: Expr | None = None
+    align_expr: Expr | None = None
     at_env: LexicalEnv | None = None
     file_path: Path | None = None
     origin_stmt: ScopeStmt | None = None
@@ -476,6 +477,9 @@ class Assembler:
             kind = parent.kind
             is_pending_root = False
 
+        if st.align_expr is not None and kind == "namespace":
+            raise MidwayError("E202", st.loc, "@align not allowed on namespace scope")
+
         return Scope(
             name=st.name,
             kind=kind,
@@ -485,6 +489,7 @@ class Assembler:
             is_pending_root=is_pending_root,
             at_start_expr=st.start_expr,
             at_end_expr=st.end_expr,
+            align_expr=st.align_expr,
             at_env=env,
             origin_stmt=st,
             raw_stmts=list(st.body),
@@ -850,6 +855,16 @@ class Assembler:
             elif ch.kind == "anchored":
                 self._layout_scope(ch, parent_pc=None, norvc=False)
 
+    def _eval_scope_align(self, scope: Scope, pc: int | None) -> int:
+        if scope.align_expr is None:
+            return 1
+        env = scope.at_env or LexicalEnv(scope.parent or scope)
+        n = self._eval_expr(scope.align_expr, env, tier="layout", pc=pc)
+        assert n is not None
+        if n <= 0 or (n & (n - 1)) != 0:
+            raise MidwayError("E407", scope.loc, f"@align {n}")
+        return n
+
     def _layout_scope(self, scope: Scope, parent_pc: int | None, norvc: bool) -> None:
         if scope.laid_out:
             return
@@ -858,15 +873,20 @@ class Assembler:
         scope.laying_out = True
         try:
             env = scope.at_env or LexicalEnv(scope.parent or scope)
+            align_n = self._eval_scope_align(scope, pc=None if scope.is_pending_root else parent_pc)
             if scope.at_start_expr is not None:
                 start_val = self._eval_expr(scope.at_start_expr, env, tier="layout", pc=parent_pc)
                 assert start_val is not None
                 if parent_pc is not None and start_val < parent_pc:
                     raise MidwayError("E406", scope.loc, f"start 0x{start_val:X} < pc 0x{parent_pc:X}")
-                scope.start = start_val
             else:
                 assert parent_pc is not None
-                scope.start = parent_pc
+                start_val = parent_pc
+            if align_n > 1:
+                rem = start_val % align_n
+                if rem != 0:
+                    start_val += align_n - rem
+            scope.start = start_val
 
             if scope.at_end_expr is not None:
                 end_val = self._eval_expr(scope.at_end_expr, env, tier="layout", pc=scope.start)
@@ -929,7 +949,8 @@ class Assembler:
                 child = env.scope
                 if scope.resolved:
                     child.resolved = True
-                # If child has explicit start > scope.pc, pad gap
+                # If child has explicit start or @align > scope.pc, pad gap
+                align_n = self._eval_scope_align(child, pc=scope.pc)
                 if child.at_start_expr is not None:
                     c_start = self._eval_expr(
                         child.at_start_expr, child.at_env or env, tier="layout", pc=scope.pc
@@ -937,10 +958,17 @@ class Assembler:
                     assert c_start is not None
                     if c_start < scope.pc:
                         raise MidwayError("E406", child.loc)
-                    if c_start > scope.pc:
-                        gap = c_start - scope.pc
-                        scope.layout_items.append(LayoutItem("pad", scope.pc, gap, child.loc))
-                        scope.pc = c_start
+                else:
+                    c_start = scope.pc
+                if align_n > 1:
+                    rem = c_start % align_n
+                    if rem != 0:
+                        c_start += align_n - rem
+                if c_start > scope.pc:
+                    gap = c_start - scope.pc
+                    scope.layout_items.append(LayoutItem("pad", scope.pc, gap, child.loc))
+                    scope.pc = c_start
+                    self._check_overflow(scope, child.loc)
                 self._layout_scope(child, parent_pc=scope.pc, norvc=norvc)
                 assert child.start is not None and child.end is not None
                 if child.has_crc32:
@@ -1041,6 +1069,14 @@ class Assembler:
                 if st.alias is not None:
                     self._check_member_name(scope, st.alias, st.loc)
                     scope.members[st.alias] = PlaceSym(st.alias, target, st.loc)
+                align_n = self._eval_scope_align(target, pc=None)
+                if align_n > 1:
+                    rem = scope.pc % align_n
+                    if rem != 0:
+                        pad = align_n - rem
+                        scope.layout_items.append(LayoutItem("pad", scope.pc, pad, st.loc))
+                        scope.pc += pad
+                        self._check_overflow(scope, st.loc)
                 self._layout_scope(target, parent_pc=scope.pc, norvc=norvc)
                 assert target.start is not None and target.end is not None
                 if target.has_crc32:

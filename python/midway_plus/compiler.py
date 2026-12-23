@@ -504,6 +504,9 @@ class PlusCompiler:
             kind = parent.kind
             is_pending_root = False
 
+        if st.align_expr is not None and kind == "namespace":
+            raise MidwayError("E202", st.loc, "@align not allowed on namespace scope")
+
         return Scope(
             name=st.name,
             kind=kind,
@@ -1850,20 +1853,25 @@ class PlusCompiler:
 
     def _format_at_header(self, st: ScopeStmt, env: LexicalEnv, multi: bool) -> str:
         name_part = f"{st.name} " if st.name else ""
+        align_part = (
+            f"@align {self._lower_expr(st.align_expr, env, multi)} "
+            if st.align_expr is not None
+            else ""
+        )
         if st.at_kind == "pending":
-            return f"{name_part}@at ? {{"
+            return f"{name_part}@at ? {align_part}{{"
         if st.at_kind == "range":
             if st.start_expr is not None and st.end_expr is not None:
                 s = self._lower_expr(st.start_expr, env, multi)
                 e = self._lower_expr(st.end_expr, env, multi)
-                return f"{name_part}@at {s}..{e} {{"
+                return f"{name_part}@at {s}..{e} {align_part}{{"
             if st.start_expr is not None:
                 s = self._lower_expr(st.start_expr, env, multi)
-                return f"{name_part}@at {s} {{"
+                return f"{name_part}@at {s} {align_part}{{"
             assert st.end_expr is not None
             e = self._lower_expr(st.end_expr, env, multi)
-            return f"{name_part}@at ..{e} {{"
-        return f"{name_part}{{"
+            return f"{name_part}@at ..{e} {align_part}{{"
+        return f"{name_part}{align_part}{{"
 
     def _emit_static_lowered(
         self,

@@ -590,3 +590,38 @@ app @at 0 {
 @output "out.bin" app
 @EXPECT_ERR E301 11 gen.mw
 @END
+
+@TEST err_E202_align_on_namespace_scope
+@LEVEL core
+@FILE main.mw
+ns @align 4 {
+    @const X = 1
+}
+@EXPECT_ERR E202 1
+@END
+
+@TEST err_E407_scope_align_not_pow2
+@LEVEL core
+@FILE main.mw
+p @at ? @align 3 {
+    @u8 1
+}
+app @at 0 {
+    @place p
+}
+@output "out.bin" app
+@EXPECT_ERR E407 1
+@END
+
+@TEST err_E404_scope_align_exceeds_end
+@LEVEL core
+@FILE main.mw
+app @at 0x1000..0x1004 {
+    @u8 1
+    b @at ..0x1004 @align 8 {
+        @u8 2
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E404 3
+@END

@@ -596,13 +596,7 @@ stacks and ergonomic, type-safe heap / arena allocation.
     and `void`/array `T`, implicit `*T -> *void` in args/assign/return/`==`/`!=`
     and rejected `*void -> *T` and `fn_ptr -> *void`).
   - Implement in `midway/python/midway_plus/`.
-- [ ] **Midway Core optional `@align <N>` decoration on scope declarations:**
-  - Spec in `midway/helpfiles/midway-core.txt` (`@at ? @align <N>` / anchored
-    scope alignment semantics and `@place` behavior).  Do we want to support
-    `[name] @align <N> { ...}`, that is, a scope with alignment but no `@at`?
-  - Add conformance tests in `midway/tests/`.
-  - Implement in `midway/python/midway_core/`.
-- [ ] **Midway Core optional `@align <N>` decoration on scope declarations:**
+- [x] **Midway Core optional `@align <N>` decoration on scope declarations:**
   - Spec in `midway/helpfiles/midway-core.txt` (`@at ? @align <N>` / anchored
     scope alignment semantics and `@place` behavior).
   - Add conformance tests in `midway/tests/`.

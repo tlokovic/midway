@@ -147,6 +147,7 @@ class ScopeStmt(Stmt):
     end_expr: Expr | None
     body: tuple[Stmt, ...]
     loc: SourceLoc
+    align_expr: Expr | None = None
 
 
 @dataclass(frozen=True)
@@ -330,11 +331,19 @@ class Parser:
         start_expr = self.parse_expr()
         if self.peek().kind == "DOTDOT":
             self.advance()
-            if self.peek().kind == "LBRACE":
+            if self.peek().kind == "LBRACE" or (
+                self.peek().kind == "DIR" and self.peek().value == "@align"
+            ):
                 return "range", start_expr, None
             end_expr = self.parse_expr()
             return "range", start_expr, end_expr
         return "range", start_expr, None
+
+    def _parse_opt_scope_align(self) -> Expr | None:
+        if self.peek().kind == "DIR" and self.peek().value == "@align":
+            self.advance()
+            return self.parse_expr()
+        return None
 
     def parse_stmt(self) -> Stmt:
         tok = self.peek()
@@ -349,8 +358,9 @@ class Parser:
             d = str(tok.value)
             if d == "@at":
                 at_kind, s_expr, e_expr = self.parse_at_clause()
+                align_expr = self._parse_opt_scope_align()
                 body = self.parse_block()
-                return ScopeStmt(None, at_kind, s_expr, e_expr, body, tok.loc)
+                return ScopeStmt(None, at_kind, s_expr, e_expr, body, tok.loc, align_expr)
             if d == "@const":
                 self.advance()
                 name = str(self.expect("IDENT", "@const expects name").value)
@@ -471,8 +481,15 @@ class Parser:
                 if d == "@at":
                     name = str(self.advance().value)
                     at_kind, s_expr, e_expr = self.parse_at_clause()
+                    align_expr = self._parse_opt_scope_align()
                     body = self.parse_block()
-                    return ScopeStmt(name, at_kind, s_expr, e_expr, body, tok.loc)
+                    return ScopeStmt(name, at_kind, s_expr, e_expr, body, tok.loc, align_expr)
+                if d == "@align":
+                    name = str(self.advance().value)
+                    self.advance()  # @align
+                    align_expr = self.parse_expr()
+                    body = self.parse_block()
+                    return ScopeStmt(name, None, None, None, body, tok.loc, align_expr)
                 if d == "@import":
                     name = str(self.advance().value)
                     self.advance()

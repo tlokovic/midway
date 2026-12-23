@@ -653,3 +653,27 @@ app @at 0x2006_0000 {
 @RUN out.bin 0x2006_0000
 @EXPECT_RET 142
 @END
+
+@TEST plus_scope_align_lowering
+@LEVEL plus
+@FILE main.mw
+@struct Node {
+    val: u32,
+}
+lib @at ? @align @alignof(Node) {
+    @fn get_val() -> i32 {
+        return 77;
+    }
+}
+app @at 0x2006_0000 {
+    @fn entry() -> i32 {
+        return lib::get_val();
+    }
+    @u8 0xFF
+    @place lib
+}
+@assert (lib::start & 3) == 0
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 77
+@END

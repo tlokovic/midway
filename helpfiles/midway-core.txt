@@ -149,8 +149,18 @@ identical output (`help midway-plus`). Normative error codes referenced as
         hdr @at ..(@pc + 32) { ... }).
 
     @align <n>
-      <n> must be a layout-time power of two [E407] (Section 6.2). Advances
-      pc (zero-padding if emitted) to the next multiple of <n>.
+      <n> must be a layout-time power of two [E407] (Section 6.2). As a
+      statement inside a layout scope, advances pc (zero-padding if emitted)
+      to the next multiple of <n>.
+
+      Optional scope-header decoration:
+        name @at ? @align <n> { ... }
+        [name] @at <range> @align <n> { ... }
+        name @align <n> { ... }   // inside a layout scope only [E202]
+      Declares the scope's required start alignment once on the scope itself
+      (forbidden on namespace scopes [E202]). Before binding <scope>::start
+      (whether entered directly or placed via @place), pc is advanced (zero-
+      padded in the enclosing scope if emitted) to the next multiple of <n>.
 
     Enforced layout invariants (fatal errors on violation):
       1. end >= start for every resolved layout scope [E404].
@@ -254,10 +264,12 @@ identical output (`help midway-plus`). Normative error codes referenced as
     @place <pending_root_path>        // anonymous placement
     alias @place <pending_root_path>  // named placement (alias in scope)
 
-    - Target must be a pending root scope (declared with @at ?, not a nested
-      { ... } child inside one [E409]). Incorporates it at the enclosing
-      layout scope's current pc (resolving it if the enclosing scope is
-      resolved, or composing it into a larger pending scope otherwise).
+      - Target must be a pending root scope (declared with @at ?, not a nested
+        { ... } child inside one [E409]). If the target declares @align <n>,
+        enclosing pc is aligned up to <n> (zero-padded if emitted) before
+        binding target::start. Incorporates the target at the enclosing layout
+        scope's pc (resolving it if the enclosing scope is resolved, or
+        composing it into a larger pending scope otherwise).
     - At-most-once & acyclicity: each @at ? scope may be @placed at most once
       [E410]; cyclic @place dependencies report [E414] (taking precedence
       over [E410] when a back-edge closes an active placement cycle).

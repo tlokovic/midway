@@ -153,3 +153,48 @@ AA BE BA FE CA              // a.bin
 @EXPECT_HEX b.bin
 BB BE BA FE CA              // b.bin
 @END
+
+@TEST scope_align_pending_and_nested
+@LEVEL core
+@FILE main.mw
+p @at ? @align 4 {
+    @u32 0x11223344
+}
+
+app @at 0x2000_0000 {
+    @u8 0xAA
+    @place p
+    nested @align 8 {
+        @u8 0xBB
+    }
+    trailer @at ..0x2000_0010 @align 4 {
+        @u8 0xCC
+    }
+}
+
+@assert p::start == 0x2000_0004
+@assert p::size == 4
+@assert app::nested::start == 0x2000_0008
+@assert app::nested::size == 1
+@assert app::trailer::start == 0x2000_000C
+@assert app::trailer::size == 4
+@output "out.bin" app
+@EXPECT_HEX out.bin
+AA 00 00 00                 // 0xAA + 3 pad bytes before p (@align 4)
+44 33 22 11                 // p::start = 0x2000_0004
+BB 00 00 00                 // nested (@align 8) + 3 pad bytes before trailer (@align 4)
+CC 00 00 00                 // trailer::start = 0x2000_000C, padded to 0x2000_0010
+@END
+
+@TEST scope_align_anchored_explicit_start
+@LEVEL core
+@FILE main.mw
+app @at 0x1001..0x1008 @align 4 {
+    @u32 0xAABBCCDD
+}
+@assert app::start == 0x1004
+@assert app::size == 4
+@output "out.bin" app
+@EXPECT_HEX out.bin
+DD CC BB AA
+@END
