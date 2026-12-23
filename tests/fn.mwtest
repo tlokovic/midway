@@ -527,3 +527,129 @@ extra @at ? {
 @RUN out.bin 0x2006_0000
 @EXPECT_RET 131
 @END
+
+@TEST implicit_ptr_to_void_coercion
+@LEVEL plus
+@FILE main.mw
+@struct Holder {
+    p: *void,
+}
+app @at 0x2006_0000 {
+    @fn entry() -> i32 {
+        let x: u32 = 10;
+        let arr: [u8; 4];
+        arr[0] = 7;
+
+        let px: *u32 = &x;
+        let vx: *void = px;                     // let init *u32 -> *void
+        let va: *void = arr;                    // array decay *u8 -> *void
+
+        let h: Holder = Holder { p: px };       // struct literal field *u32 -> *void
+        let ret_v: *void = echo_void(px);       // call arg + return *T -> *void
+        let ret_a: *void = ret_as_void(arr);    // return *u8 as *void
+
+        let score: i32 = 0;
+        if px == vx { score += 1; }             // branch-folded *T == *void
+        if vx == px { score += 2; }             // branch-folded *void == *T
+        if px != va { score += 4; }             // branch-folded *T != *void
+        if va != px { score += 8; }             // branch-folded *void != *T
+        if h.p == ret_v { score += 16; }
+        let eq_val: bool = (arr == ret_a);      // value-context *u8 == *void
+        if eq_val { score += 32; }
+
+        vx = arr;                               // assignment *u8 -> *void
+        if vx == va { score += 64; }
+
+        return score;                           // 1+2+4+8+16+32+64 = 127
+    }
+
+    @fn echo_void(p: *void) -> *void {
+        return p;
+    }
+
+    @fn ret_as_void(p: *u8) -> *void {
+        return p;
+    }
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 127
+@END
+
+@TEST explicit_scope_new_allocators
+@LEVEL plus
+@FILE main.mw
+@struct Node {
+    val: u32,
+    tag: u8,
+}
+// sizeof(Node) = 8 (4-byte aligned)
+
+heap @at ? {
+    @static buf: [u8; 128]
+    @static pos: u32 = 0
+    @static last_freed: *void = null
+
+    @fn alloc(bytes: u32) -> *void {
+        let p: *u8 = &buf[pos];
+        pos += bytes;
+        return p;
+    }
+
+    @fn free(ptr: *void) {
+        last_freed = ptr;
+    }
+}
+
+arena @at ? {
+    @static buf: [u8; 64]
+    @static pos: u32 = 0
+
+    @fn alloc(bytes: u32) -> *void {
+        let p: *u8 = &buf[pos];
+        pos += bytes;
+        return p;
+    }
+}
+
+app @at 0x2006_0000 {
+    @fn entry() -> i32 {
+        // Single object (inferred *Node)
+        let n = heap::new(Node);
+        n.val = 100;
+        n.tag = 5;
+
+        // Compile-time count (*u32, 4 * 4 = 16 bytes)
+        let nums: *u32 = heap::new(u32, 4);
+        nums[0] = 10;
+        nums[3] = 20;
+
+        // Runtime count on second allocator (rooted scope path, 3 * 8 = 24 bytes)
+        let cnt: u32 = 3;
+        let nodes = ::arena::new(Node, cnt);
+        nodes[2].val = 7;
+
+        // Free via implicit *Node -> *void
+        heap::free(n);
+        if heap::last_freed != n {
+            return -1;
+        }
+
+        // Verify exact byte counts passed to each allocator:
+        // heap::pos = 8 + 16 = 24, arena::pos = 24
+        if heap::pos != 24 || arena::pos != 24 {
+            return -2;
+        }
+
+        return bitcast(i32, n.val + zext(u32, n.tag) + nums[0] + nums[3] + nodes[2].val);
+        // 100 + 5 + 10 + 20 + 7 = 142
+    }
+    @align 4
+    @place heap
+    @align 4
+    @place arena
+}
+@output "out.bin" app
+@RUN out.bin 0x2006_0000
+@EXPECT_RET 142
+@END

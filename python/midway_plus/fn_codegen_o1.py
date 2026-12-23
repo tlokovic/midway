@@ -46,6 +46,7 @@ from .fn_parser import (
     FnLocalStaticStmt,
     FnLoopStmt,
     FnMatchStmt,
+    FnNewExpr,
     FnNullLit,
     FnParser,
     FnPathExpr,
@@ -67,6 +68,8 @@ from .types import (
     TStruct,
     align_up,
     int_range,
+    is_assignable,
+    is_ptr_eq_compatible,
 )
 
 if TYPE_CHECKING:
@@ -402,6 +405,9 @@ def _prescan_body(body: FnBlockStmt) -> tuple[bool, set[str]]:
             visit_expr(e.base)
         elif isinstance(e, FnConvertExpr):
             visit_expr(e.operand)
+        elif isinstance(e, FnNewExpr):
+            has_call = True
+            visit_expr(e.count)
         elif isinstance(e, FnStructLitExpr):
             for f in e.fields:
                 visit_expr(f.value)
@@ -449,7 +455,7 @@ def _prescan_body(body: FnBlockStmt) -> tuple[bool, set[str]]:
 def _contains_call(e: FnExpr | None) -> bool:
     if e is None:
         return False
-    if isinstance(e, FnCallExpr):
+    if isinstance(e, (FnCallExpr, FnNewExpr)):
         return True
     if isinstance(e, FnUnaryExpr):
         return _contains_call(e.operand)
@@ -832,7 +838,7 @@ class _FnLowererO1(_FnLowererO0):
             if isinstance(st.value, FnPathExpr) and not st.value.rooted and len(st.value.parts) == 1:
                 loc_sym = self._lookup_local(st.value.parts[0])
                 if isinstance(loc_sym, _O1Var) and loc_sym.reg is not None:
-                    if loc_sym.ty != self.fn_type.ret:
+                    if not is_assignable(loc_sym.ty, self.fn_type.ret):
                         raise MidwayError(
                             "E803", st.loc, f"return type mismatch: expected {self.fn_type.ret}, got {loc_sym.ty}"
                         )
@@ -841,7 +847,7 @@ class _FnLowererO1(_FnLowererO0):
                     self._emit(f"j {self.epilogue_lbl}")
                     return
             rty = self._gen_expr(st.value, self.fn_type.ret)
-            if rty != self.fn_type.ret:
+            if not is_assignable(rty, self.fn_type.ret):
                 raise MidwayError("E803", st.loc, f"return type mismatch: expected {self.fn_type.ret}, got {rty}")
             self._emit("mv a0, t0", st.loc)
             self._emit(f"j {self.epilogue_lbl}")
@@ -902,7 +908,7 @@ class _FnLowererO1(_FnLowererO0):
                 return
 
         rty = self._gen_expr(st.init, ty)
-        if rty != ty:
+        if not is_assignable(rty, ty):
             raise MidwayError("E702", st.loc, f"type mismatch in let: expected {ty}, got {rty}")
         self._store_to_var(var, "t0", st.loc)
 
@@ -1011,12 +1017,12 @@ class _FnLowererO1(_FnLowererO0):
                         self._emit(f"li {lvar.reg}, {cval}", st.loc)
                         return
                 rvar = self._try_pinned_var(st.rhs)
-                if rvar is not None and rvar.ty == lty:
+                if rvar is not None and is_assignable(rvar.ty, lty):
                     if lvar.reg != rvar.reg:
                         self._emit(f"mv {lvar.reg}, {rvar.reg}", st.loc)
                     return
                 rty = self._gen_expr(st.rhs, lty)
-                if rty != lty:
+                if not is_assignable(rty, lty):
                     raise MidwayError("E702", st.loc, f"assignment type mismatch: expected {lty}, got {rty}")
                 if lvar.reg != "t0":
                     self._emit(f"mv {lvar.reg}, t0", st.loc)
@@ -1078,7 +1084,7 @@ class _FnLowererO1(_FnLowererO0):
                 if isinstance(lty, TArray):
                     raise MidwayError("E807", st.loc, "cannot assign to array")
                 rty = self._gen_expr(st.rhs, lty)
-                if rty != lty:
+                if not is_assignable(rty, lty):
                     raise MidwayError("E702", st.loc, f"assignment type mismatch: expected {lty}, got {rty}")
                 self._emit(f"{self._store_op(lty)} t0, {boff}({breg})", st.loc)
                 return
@@ -1161,10 +1167,14 @@ class _FnLowererO1(_FnLowererO0):
         # General comparison using expr-reg save
         l_reg, r_reg, lty, rty = self._eval_binary_operands(expr, expected=None)
         if isinstance(lty, (TPtr, TFn)) or isinstance(rty, (TPtr, TFn)):
-            if lty != rty:
-                raise MidwayError("E808", expr.loc, f"cannot compare {lty} with {rty}")
-            if isinstance(lty, TFn) and op not in ("==", "!="):
-                raise MidwayError("E808", expr.loc, "ordering comparison not allowed on function pointers")
+            if op in ("==", "!="):
+                if not is_ptr_eq_compatible(lty, rty):
+                    raise MidwayError("E808", expr.loc, f"cannot compare {lty} with {rty}")
+            else:
+                if lty != rty:
+                    raise MidwayError("E808", expr.loc, f"cannot compare {lty} with {rty}")
+                if isinstance(lty, TFn):
+                    raise MidwayError("E808", expr.loc, "ordering comparison not allowed on function pointers")
             signed = False
         elif lty != rty:
             raise MidwayError("E702", expr.loc, f"comparison type mismatch: {lty} vs {rty}")
@@ -1458,7 +1468,7 @@ class _FnLowererO1(_FnLowererO0):
                 )
             if len(expr.args) == 1:
                 aty = self._gen_expr(expr.args[0], fn_ty.params[0])
-                if aty != fn_ty.params[0]:
+                if not is_assignable(aty, fn_ty.params[0]):
                     raise MidwayError(
                         "E802", expr.args[0].loc, f"argument type mismatch: expected {fn_ty.params[0]}, got {aty}"
                     )

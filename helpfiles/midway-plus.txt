@@ -31,7 +31,7 @@ Normative error codes [E###] are cataloged in `help midway-errors`.
             null      true      false     fn        void      bool
             u8        i8        u16       i16       u32       i32
             sizeof    alignof   offsetof  zext      sext      trunc
-            bitcast   ptr_to_u32          u32_to_ptr
+            bitcast   ptr_to_u32          u32_to_ptr          new
         * Reserved-word separation: outer reserved words (RISC-V mnemonics,
           registers, CSRs) are reserved only in the outer assembly layer;
           inner @fn bare keywords are reserved only inside @fn (so 'loop:'
@@ -283,9 +283,22 @@ Normative error codes [E###] are cataloged in `help midway-errors`.
           mismatched *T is [E808]).
         * <, <=, >, >= are allowed on identical *T (unsigned address order);
           == and != are allowed on identical *T, identical function-pointer
-          types, or *T with null (comparing *T with *void requires bitcast;
-          mismatched pointers are [E808]).
+          types, *T with *void (in either order), or *T/fn_ptr with null
+          (other mismatched pointers are [E808]).
+        * One-way implicit *T -> *void coercion is permitted in value contexts
+          (call arguments, let/assignment, return, and struct/static field
+          initializers, including after array-to-*T decay). Implicit
+          *void -> *T and implicit fn(...) -> *void are forbidden [E702]
+          (use bitcast).
         * null adopts any *T or function-pointer type.
+    - Explicit allocator sugar (<scope_path>::new):
+        <scope_path>::new(T)          bitcast(*T, <scope_path>::alloc(sizeof(T)))
+        <scope_path>::new(T, count)   bitcast(*T, <scope_path>::alloc(count * sizeof(T)))
+      Requires an explicit scope qualifier (bare new(...) is [E200]; zero @use
+      interaction). T cannot be void [E712] or an array [U; N] [E702] (use
+      new(U, N)). <scope_path>::alloc must resolve to a function (or fn ptr)
+      with exact signature fn(u32) -> *void ([E301]/[E812]/[E802]/[E702]), and
+      count must have type u32 (or untyped non-negative constant in u32 range).
     - Conversion builtins (bare inside @fn; invalid args/widths are [E810]):
         zext(T, x)       Zero-extend unsigned int to strictly wider integer
                          (signed or unsigned; also permits bool -> any int).

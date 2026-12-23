@@ -476,11 +476,6 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
   - Support array literal initializers (`[1, 2, 3]`) for inner `@fn` `static`
     (and optionally stack `let`) declarations, matching outer `@static`.
-  - Support optional `@align <N>` decoration on scope declarations (e.g.,
-    `code @at ? @align 4 { ... }` / `bss @at ? @align 4 { ... }`) so a scope
-    author declares its required alignment once and `@place` aligns `pc`
-    before binding `scope::start` (eliminating repetitive `@align 4` before
-    every `@place`).
 - [ ] **Midway-idiomatic Oasis32 repository layout (after `gas`/`ld` retirement):**
   - Reorganize Oasis32 around subsystem `public/` vs. `private/` boundaries
     (enforced strictly by `-I`, with `/lib/` on Oasis32 packaged from
@@ -516,25 +511,39 @@ stacks and ergonomic, type-safe heap / arena allocation.
 - **Explicit stack bounds library (`lib/stack/stack.mw`):**
   - `stack::set_bounds(low, high)` records the valid stack address range
     (e.g., `stack::set_bounds(memmap::stack::start, memmap::stack::end)`)
-    without moving `sp`; optionally writes a canary word at `*low`.
-  - `stack::check()` (`@asm_fn` reading live `sp`) is a fast no-op if bounds
-    were never registered, and traps cleanly (e.g., optional fault callback or
-    `ebreak` caught by BIOS `trap_fault` / `rv32_sim`) on overflow (`sp < low`
-    or clobbered canary) or underflow (`sp > high`).
+    without moving `sp`, requires 4-byte aligned `low < high`, validates
+    `low + 4 <= sp <= high` immediately, and writes a 4-byte canary word at
+    `*low` so even transient overflows that returned before checking are caught.
+  - `stack::soft_check() -> u32` (`@asm_fn` reading live `sp`) is a fast
+    non-fatal check returning `0` when OK (or unregistered) and a non-zero
+    status code on overflow (`sp < low + 4`), clobbered canary (`*low !=
+    CANARY`), or underflow (`sp > high`)—used directly by Tier-1 unit tests.
+  - `stack::check()` calls `soft_check()` and fails fatally on non-zero
+    status: traps (`ebreak`) in BIOS/DOS, or invokes a fatal-exit handler
+    returning cleanly to DOS in a DOS executable (via an optional fault
+    callback defaulting to `ebreak`).
   - Zero compiler changes required; callers can invoke `stack::check()` at
     convenient checkpoints (deep recursion, main loops), and `heap::alloc` /
     `heap::free` call `stack::check()` automatically as a best-effort guard.
   - Optional future compiler flag `--stack-check` (auto-inserting bounds checks
     in `@fn` prologues) deferred to the end of the task list.
 - **One-way implicit `*T -> *void` coercion (Midway Plus):**
-  - Allows passing any `*T` to `heap::free(ptr: *void)` (and other generic
-    `*void` APIs) with zero casts, while continuing to forbid implicit
-    `*void -> *T`. Eliminates any need for a `heapfree` keyword.
+  - Applies in all value-expecting contexts (function args, `let`/`=`
+    assignment, `return`, `@static`/struct field initializers—naturally
+    including array-to-`*T` decay) and in `==` / `!=` comparisons between `*T`
+    and `*void` (both operand orders).
+  - Continues to forbid implicit `*void -> *T`, implicit `fn(...) -> *void`
+    (function pointers still require explicit `bitcast`), and `<, <=, >, >=`
+    between mismatched pointer types. Eliminates any need for a `heapfree`
+    keyword.
 - **Explicit `<scope_path>::new` syntactic sugar (Midway Plus):**
-  - Reserve `new` as a keyword in Midway Plus; require an explicit scope/module
-    qualifier (no bare `new(...)`, zero `@use` interaction).
+  - Reserve `new` as an inner `@fn` keyword only (zero Midway Core impact);
+    require an explicit scope/module qualifier (no bare `new(...)`, zero `@use`
+    interaction).
+  - Reject `T = void` (`[E712]`) and array types `T = [U; N]` (callers write
+    `<scope_path>::new(U, N)`).
   - `<scope_path>::new(T)` -> `bitcast(*T, <scope_path>::alloc(sizeof(T)))`
-    (returns `*T`, or `null` on OOM).
+    (returns `*T`).
   - `<scope_path>::new(T, count)` ->
     `bitcast(*T, <scope_path>::alloc(count * sizeof(T)))` (`count: u32`,
     supports both compile-time and runtime counts; returns `*T`).
@@ -542,8 +551,11 @@ stacks and ergonomic, type-safe heap / arena allocation.
     identically for `heap::new(Node)`, `arena::new(Token, n)`, or any
     module/scope exposing `alloc(u32) -> *void`, with zero Midway Core changes.
 - **Opt-in `lib/heap/heap.mw` library (Oasis32):**
-  - `heap::init(start, end)`, `heap::alloc(bytes) -> *void` (4-byte aligned,
-    returns `null` on OOM), `heap::free(ptr: *void)` (null-safe).
+  - `heap::init(start, end)`, `heap::alloc(bytes) -> *void` (4-byte aligned;
+    `alloc(0)` returns `null`; fatal on OOM by default with a soft/testable
+    `try_alloc` or OOM callback for tests), `heap::free(ptr: *void)` (null-safe;
+    fatal trap/callback on corrupt or double-free). Imports `stack.mw` directly
+    so `alloc`/`free` call `stack::check()` automatically.
   - v1 algorithm: **K&R-style address-ordered singly-linked free list** with
     first-fit splitting and immediate bidirectional coalescing. 4-byte
     allocated header (`size | ALLOC_BIT`), 8-byte minimum block (`next` stored
@@ -551,6 +563,11 @@ stacks and ergonomic, type-safe heap / arena allocation.
     guard against double-free or corrupt pointers. Pure `@at ?` library, 100%
     Tier-1 testable on `rv32_sim` (split, exact-fit, coalesce left/right/both,
     OOM, null/double-free).
+- **Optional `@align <N>` decoration on scope declarations (Midway Core):**
+  - Support `name @at ? @align <N> { ... }` (and anchored scopes) so a scope
+    author declares its required alignment once and `@place` aligns `pc`
+    before binding `scope::start` (eliminating repetitive `@align 4` before
+    every `@place` in libraries and unified `memmap` layouts).
 - **Canonical unified `memmap` layout pattern (virtual memory-map diagram):**
   - Add virtual anchored scopes to `dos.mw` (`dos_ram @at 0x2000_0000..0x2001_0000 {}`
     and `tpa @at 0x2001_0000..0x2007_2000 {}`, matching `bios.mw`'s `user_ram` /
@@ -570,21 +587,36 @@ stacks and ergonomic, type-safe heap / arena allocation.
   and isn't worth the complexity).
 
 ### Tasks
-- [ ] **Midway Plus implicit `*T -> *void` coercion & `<scope>::new(T [, count])`:**
-  - Spec in `midway/helpfiles/midway-plus.txt` (including reserved keyword `new`
-    and explicit `<scope>::new` lowering rules).
+- [x] **Midway Plus implicit `*T -> *void` coercion & `<scope>::new(T [, count])`:**
+  - Spec in `midway/helpfiles/midway-plus.txt` (one-way `*T -> *void` in value
+    contexts + `==`/`!=`, inner `@fn` reserved keyword `new`, and explicit
+    `<scope>::new` lowering rules).
   - Add conformance tests in `midway/tests/` (single object, runtime count,
-    multiple allocators in one file, type errors on missing/mismatched `alloc`,
-    implicit `*T -> *void` and rejected `*void -> *T`).
+    multiple allocators in one file, type errors on missing/mismatched `alloc`
+    and `void`/array `T`, implicit `*T -> *void` in args/assign/return/`==`/`!=`
+    and rejected `*void -> *T` and `fn_ptr -> *void`).
   - Implement in `midway/python/midway_plus/`.
+- [ ] **Midway Core optional `@align <N>` decoration on scope declarations:**
+  - Spec in `midway/helpfiles/midway-core.txt` (`@at ? @align <N>` / anchored
+    scope alignment semantics and `@place` behavior).  Do we want to support
+    `[name] @align <N> { ...}`, that is, a scope with alignment but no `@at`?
+  - Add conformance tests in `midway/tests/`.
+  - Implement in `midway/python/midway_core/`.
+- [ ] **Midway Core optional `@align <N>` decoration on scope declarations:**
+  - Spec in `midway/helpfiles/midway-core.txt` (`@at ? @align <N>` / anchored
+    scope alignment semantics and `@place` behavior).
+  - Add conformance tests in `midway/tests/`.
+  - Implement in `midway/python/midway_core/`.
 - [ ] **Oasis32 `lib/stack/stack.mw` & Tier-1 unit tests (`stack_test.mw`):**
-  - Implement `stack::set_bounds(low, high)`, `stack::check()` (overflow,
-    underflow, optional bottom canary; no-op when unregistered), and
-    `stack::used()`/`stack::avail()` + host/hardware Tier-1 tests.
+  - Implement `stack::set_bounds(low, high)` (with `*low` canary),
+    `stack::soft_check() -> u32` (overflow, underflow, canary clobber; 0 when
+    unregistered), fatal `stack::check()` (BIOS/DOS trap vs. DOS-exe clean
+    fatal exit), and `stack::used()`/`stack::avail()` + host/hardware Tier-1
+    tests.
 - [ ] **Oasis32 `lib/heap/heap.mw` & Tier-1 unit tests (`heap_test.mw`):**
   - Implement K&R address-ordered coalescing free-list allocator calling
-    `stack::check()` as a best-effort guard in `alloc`/`free` + host/hardware
-    Tier-1 tests.
+    `stack::check()` as a best-effort guard in `alloc`/`free`, fatal default
+    on OOM/corrupt-free + soft/testable variants + host/hardware Tier-1 tests.
 - [ ] **Adopt unified `memmap` layout in `dos.mw` & representative Oasis32 programs:**
   - Add `dos::dos_ram` / `dos::tpa` virtual scopes to `dos.mw` and convert
     representative DOS executables / boot images to the unified `memmap`

@@ -158,3 +158,23 @@ def int_range(ty: TPrim) -> tuple[int, int]:
     if ty.name == "i32":
         return -0x80000000, 0x7FFFFFFF
     raise ValueError(f"not an integer type: {ty}")
+
+
+def is_void_ptr(ty: MType) -> bool:
+    return isinstance(ty, TPtr) and isinstance(ty.inner, TPrim) and ty.inner.name == "void"
+
+
+def is_assignable(actual: MType, expected: MType) -> bool:
+    """Return True if `actual` implicitly converts to `expected` (exact match or `*T -> *void`)."""
+    if actual == expected:
+        return True
+    return isinstance(actual, TPtr) and is_void_ptr(expected)
+
+
+def is_ptr_eq_compatible(lty: MType, rty: MType) -> bool:
+    """Return True if two pointer/fn-pointer types are valid operands for `==` or `!=`."""
+    if lty == rty:
+        return True
+    if isinstance(lty, TPtr) and isinstance(rty, TPtr):
+        return is_void_ptr(lty) or is_void_ptr(rty)
+    return False

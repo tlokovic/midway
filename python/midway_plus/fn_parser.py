@@ -67,6 +67,7 @@ _FN_KEYWORDS = frozenset(
         "bitcast",
         "ptr_to_u32",
         "u32_to_ptr",
+        "new",
     }
 )
 
@@ -387,6 +388,14 @@ class FnConvertExpr(FnExpr):
     loc: SourceLoc
 
 
+@dataclass(frozen=True)
+class FnNewExpr(FnExpr):
+    scope_path: PathExpr
+    elem_type: TypeExpr
+    count: FnExpr | None
+    loc: SourceLoc
+
+
 class FnStmtNode:
     loc: SourceLoc
 
@@ -590,7 +599,7 @@ class FnParser:
     def _parse_type_len_expr(self) -> FnExpr:
         return self.parse_expr(allow_struct_lit=False)
 
-    def _parse_path(self) -> PathExpr:
+    def _parse_path(self, allow_trailing_new: bool = False) -> PathExpr:
         tok = self.peek()
         loc = tok.loc
         rooted = False
@@ -600,6 +609,12 @@ class FnParser:
         first = self.expect("IDENT", "expected identifier")
         parts = [str(first.value)]
         while self.peek().kind == "COLONCOLON":
+            if (
+                allow_trailing_new
+                and self.peek(1).kind == "KW"
+                and self.peek(1).value == "new"
+            ):
+                break
             self.advance()
             nxt = self.expect("IDENT", "expected identifier after '::'")
             parts.append(str(nxt.value))
@@ -929,14 +944,36 @@ class FnParser:
                 operand = self.parse_expr(allow_struct_lit=False)
                 self.expect("RPAREN", "ptr_to_u32 expects ')'")
                 return FnConvertExpr("ptr_to_u32", None, operand, tok.loc)
+            if kw == "new":
+                raise MidwayError(
+                    "E200", tok.loc, "'new' requires an explicit scope qualifier (e.g. heap::new(T))"
+                )
 
         if tok.kind in ("IDENT", "COLONCOLON"):
-            p = self._parse_path()
+            p = self._parse_path(allow_trailing_new=True)
+            if (
+                self.peek().kind == "COLONCOLON"
+                and self.peek(1).kind == "KW"
+                and self.peek(1).value == "new"
+            ):
+                self.advance()  # ::
+                new_tok = self.advance()  # new
+                return self._parse_new(p, new_tok.loc)
             if allow_sl and self.peek().kind == "LBRACE":
                 return self._parse_struct_lit(p)
             return FnPathExpr(p.rooted, p.parts, p.loc)
 
         raise MidwayError("E200", tok.loc, f"unexpected token {tok.kind} in @fn expression")
+
+    def _parse_new(self, scope_path: PathExpr, loc: SourceLoc) -> FnNewExpr:
+        self.expect("LPAREN", "new expects '('")
+        elem_type = self.parse_type()
+        count: FnExpr | None = None
+        if self.peek().kind == "COMMA":
+            self.advance()
+            count = self.parse_expr(allow_struct_lit=False)
+        self.expect("RPAREN", "new expects ')'")
+        return FnNewExpr(scope_path, elem_type, count, loc)
 
     def _parse_sizeof(self, is_alignof: bool) -> FnSizeofExpr:
         loc = self.advance().loc  # sizeof / alignof

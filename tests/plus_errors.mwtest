@@ -708,3 +708,213 @@ app @at 0x2006_0000 {
 @output "out.bin" app
 @EXPECT_ERR E302 4
 @END
+
+# --- Implicit *T -> *void & <scope>::new Errors ---
+
+@TEST err_e702_void_ptr_to_typed_forbidden
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main(v: *void) -> i32 {
+        let p: *u32 = v;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E702 3
+@END
+
+@TEST err_e802_void_ptr_arg_to_typed_forbidden
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn takes_u32(p: *u32) {}
+    @fn main(v: *void) -> i32 {
+        takes_u32(v);
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E802 4
+@END
+
+@TEST err_e702_fn_ptr_to_void_ptr_forbidden
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn helper() {}
+    @fn main() -> i32 {
+        let v: *void = helper;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E702 4
+@END
+
+@TEST err_e808_ordered_cmp_typed_and_void_ptr
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main(p: *u8, v: *void) -> i32 {
+        if p < v {
+            return 1;
+        }
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E808 3
+@END
+
+@TEST err_e200_bare_new_forbidden
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = new(u32);
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E200 3
+@END
+
+@TEST err_e200_new_reserved_as_ident
+@LEVEL plus
+@FILE main.mw
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let new: u32 = 1;
+        return 0;
+    }
+}
+@output "out.bin" app
+@EXPECT_ERR E200 3
+@END
+
+@TEST err_e712_new_void_forbidden
+@LEVEL plus
+@FILE main.mw
+heap @at ? {
+    @fn alloc(n: u32) -> *void { return null; }
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = heap::new(void);
+        return 0;
+    }
+    @align 4
+    @place heap
+}
+@output "out.bin" app
+@EXPECT_ERR E712 6
+@END
+
+@TEST err_e702_new_array_type_forbidden
+@LEVEL plus
+@FILE main.mw
+heap @at ? {
+    @fn alloc(n: u32) -> *void { return null; }
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = heap::new([u8; 4]);
+        return 0;
+    }
+    @align 4
+    @place heap
+}
+@output "out.bin" app
+@EXPECT_ERR E702 6
+@END
+
+@TEST err_e301_new_missing_alloc
+@LEVEL plus
+@FILE main.mw
+empty @at ? {
+    @fn other() {}
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = empty::new(u32);
+        return 0;
+    }
+    @align 4
+    @place empty
+}
+@output "out.bin" app
+@EXPECT_ERR E301 6
+@END
+
+@TEST err_e802_new_mismatched_alloc_param
+@LEVEL plus
+@FILE main.mw
+bad_heap @at ? {
+    @fn alloc(n: i32) -> *void { return null; }
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = bad_heap::new(u32);
+        return 0;
+    }
+    @align 4
+    @place bad_heap
+}
+@output "out.bin" app
+@EXPECT_ERR E802 6
+@END
+
+@TEST err_e702_new_mismatched_alloc_ret
+@LEVEL plus
+@FILE main.mw
+bad_heap @at ? {
+    @fn alloc(n: u32) -> u32 { return 0; }
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = bad_heap::new(u32);
+        return 0;
+    }
+    @align 4
+    @place bad_heap
+}
+@output "out.bin" app
+@EXPECT_ERR E702 6
+@END
+
+@TEST err_e802_new_count_wrong_type
+@LEVEL plus
+@FILE main.mw
+heap @at ? {
+    @fn alloc(n: u32) -> *void { return null; }
+}
+app @at 0x2006_0000 {
+    @fn main(n: i32) -> i32 {
+        let p = heap::new(u32, n);
+        return 0;
+    }
+    @align 4
+    @place heap
+}
+@output "out.bin" app
+@EXPECT_ERR E802 6
+@END
+
+@TEST err_e609_new_negative_const_count
+@LEVEL plus
+@FILE main.mw
+heap @at ? {
+    @fn alloc(n: u32) -> *void { return null; }
+}
+app @at 0x2006_0000 {
+    @fn main() -> i32 {
+        let p = heap::new(u32, -1);
+        return 0;
+    }
+    @align 4
+    @place heap
+}
+@output "out.bin" app
+@EXPECT_ERR E609 6
+@END

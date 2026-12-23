@@ -40,6 +40,7 @@ from .fn_parser import (
     FnLocalStaticStmt,
     FnLoopStmt,
     FnMatchStmt,
+    FnNewExpr,
     FnNullLit,
     FnOffsetofExpr,
     FnParser,
@@ -62,6 +63,8 @@ from .types import (
     TStruct,
     align_up,
     int_range,
+    is_assignable,
+    is_ptr_eq_compatible,
 )
 
 if TYPE_CHECKING:
@@ -649,7 +652,7 @@ class _FnLowererO0:
             if st.value is None:
                 raise MidwayError("E803", st.loc, "non-void function must return a value")
             rty = self._gen_expr(st.value, self.fn_type.ret)
-            if rty != self.fn_type.ret:
+            if not is_assignable(rty, self.fn_type.ret):
                 raise MidwayError("E803", st.loc, f"return type mismatch: expected {self.fn_type.ret}, got {rty}")
             self._emit("mv a0, t0", st.loc)
             self._emit(f"j {self.epilogue_lbl}")
@@ -707,7 +710,7 @@ class _FnLowererO0:
         if isinstance(ty, TArray):
             raise MidwayError("E702", st.loc, "array initialization not supported in let")
         rty = self._gen_expr(st.init, ty)
-        if rty != ty:
+        if not is_assignable(rty, ty):
             raise MidwayError("E702", st.loc, f"type mismatch in let: expected {ty}, got {rty}")
         self._emit_store_fp("t0", off, ty)
 
@@ -743,7 +746,7 @@ class _FnLowererO0:
                     self._gen_struct_lit_into_slot(rf.ty, val_expr, foff)
                 else:
                     vty = self._gen_expr(provided[rf.name], rf.ty)
-                    if vty != rf.ty:
+                    if not is_assignable(vty, rf.ty):
                         raise MidwayError("E702", provided[rf.name].loc, f"field {rf.name!r} type mismatch")
                     self._emit_store_fp("t0", foff, rf.ty)
             elif rf.default_expr is not None:
@@ -838,7 +841,7 @@ class _FnLowererO0:
 
         if st.op == "=":
             rty = self._gen_expr(st.rhs, lty)
-            if rty != lty:
+            if not is_assignable(rty, lty):
                 raise MidwayError("E702", st.loc, f"assignment type mismatch: expected {lty}, got {rty}")
             self._emit_load_fp("t1", addr_slot, TPrim("u32"))
             self._emit(f"{self._store_op(lty)} t0, 0(t1)", st.loc)
@@ -1065,6 +1068,9 @@ class _FnLowererO0:
 
         if isinstance(expr, FnConvertExpr):
             return self._gen_convert(expr)
+
+        if isinstance(expr, FnNewExpr):
+            return self._gen_new(expr)
 
         raise MidwayError("E200", expr.loc, f"unsupported expression {type(expr).__name__}")
 
@@ -1319,10 +1325,14 @@ class _FnLowererO0:
         # Comparisons
         if op in ("==", "!=", "<", "<=", ">", ">="):
             if isinstance(lty, (TPtr, TFn)) or isinstance(rty, (TPtr, TFn)):
-                if lty != rty:
-                    raise MidwayError("E808", loc, f"cannot compare {lty} with {rty}")
-                if isinstance(lty, TFn) and op not in ("==", "!="):
-                    raise MidwayError("E808", loc, "ordering comparison not allowed on function pointers")
+                if op in ("==", "!="):
+                    if not is_ptr_eq_compatible(lty, rty):
+                        raise MidwayError("E808", loc, f"cannot compare {lty} with {rty}")
+                else:
+                    if lty != rty:
+                        raise MidwayError("E808", loc, f"cannot compare {lty} with {rty}")
+                    if isinstance(lty, TFn):
+                        raise MidwayError("E808", loc, "ordering comparison not allowed on function pointers")
                 self._emit_cmp(op, signed=False, loc=loc)
                 return TPrim("bool")
             if lty != rty:
@@ -1443,7 +1453,7 @@ class _FnLowererO0:
         arg_slots: list[int] = []
         for arg_expr, pty in zip(expr.args, fn_ty.params):
             aty = self._gen_expr(arg_expr, pty)
-            if aty != pty:
+            if not is_assignable(aty, pty):
                 raise MidwayError("E802", arg_expr.loc, f"argument type mismatch: expected {pty}, got {aty}")
             slot = self._alloc_temp()
             self._emit_store_fp("t0", slot, TPrim("u32"))
@@ -1468,6 +1478,57 @@ class _FnLowererO0:
             self._emit("mv t0, a0")
             return fn_ty.ret
         return TPrim("void")
+
+    def _gen_new(self, expr: FnNewExpr) -> MType:
+        ty = self._resolve_type(expr.elem_type)
+        if isinstance(ty, TArray):
+            raise MidwayError(
+                "E702", expr.elem_type.loc, "array type not allowed in new(T); use new(elem, count)"
+            )
+
+        from .compiler import AsmFnSym, FnSym, StaticSym
+
+        alloc_path = PathExpr(expr.scope_path.rooted, (*expr.scope_path.parts, "alloc"), expr.loc)
+        sym = self.compiler._resolve_symbol_raw(alloc_path, self.env)
+        fn_ty: TFn | None = None
+        if isinstance(sym, (FnSym, AsmFnSym)):
+            fn_ty = sym.fn_type
+        elif isinstance(sym, StaticSym):
+            st_ty = self.compiler._resolve_static_type(sym)
+            if isinstance(st_ty, TFn):
+                fn_ty = st_ty
+        if fn_ty is None:
+            raise MidwayError("E812", expr.loc, f"allocator {'::'.join(alloc_path.parts)!r} is not a function")
+        if len(fn_ty.params) != 1 or fn_ty.params[0] != TPrim("u32"):
+            raise MidwayError("E802", expr.loc, f"allocator 'alloc' must take (u32), got {fn_ty}")
+        if fn_ty.ret != TPtr(TPrim("void")):
+            raise MidwayError("E702", expr.loc, f"allocator 'alloc' must return *void, got {fn_ty.ret}")
+
+        if expr.count is None:
+            arg_expr: FnExpr = FnIntLit(ty.size, expr.loc)
+        elif self._is_untyped_int_expr(expr.count):
+            cval = self._try_eval_const(expr.count)
+            assert cval is not None
+            lo, hi = int_range(TPrim("u32"))
+            if cval < lo or cval > hi:
+                raise MidwayError("E609", expr.count.loc, f"new count {cval} out of range for u32")
+            total = cval * ty.size
+            if total < lo or total > hi:
+                raise MidwayError("E609", expr.count.loc, f"new byte size {total} out of range for u32")
+            arg_expr = FnIntLit(total, expr.count.loc)
+        elif ty.size == 1:
+            arg_expr = expr.count
+        else:
+            arg_expr = FnBinaryExpr("*", expr.count, FnIntLit(ty.size, expr.loc), expr.count.loc)
+
+        self._gen_call(
+            FnCallExpr(
+                FnPathExpr(alloc_path.rooted, alloc_path.parts, expr.loc),
+                (arg_expr,),
+                expr.loc,
+            )
+        )
+        return TPtr(ty)
 
     def _gen_convert(self, expr: FnConvertExpr) -> MType:
         op = expr.op
