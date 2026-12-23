@@ -509,15 +509,16 @@ stacks and ergonomic, type-safe heap / arena allocation.
 
 ### Settled Design
 - **Explicit stack bounds library (`lib/stack/stack.mw`):**
-  - `stack::set_bounds(low, high)` records the valid stack address range
-    (e.g., `stack::set_bounds(memmap::stack::start, memmap::stack::end)`)
-    without moving `sp`, requires 4-byte aligned `low < high`, validates
-    `low + 4 <= sp <= high` immediately, and writes a 4-byte canary word at
-    `*low` so even transient overflows that returned before checking are caught.
+  - `stack::set_bounds(start, end)` records the half-open stack memory region
+    `[start, end)` (e.g., `stack::set_bounds(memmap::stack::start,
+    memmap::stack::end)`) without moving `sp`, requires 4-byte aligned
+    `start < end`, validates `start + 4 <= sp <= end` immediately (empty
+    stack has `sp == end`), and writes a 4-byte canary word at `*start` so
+    even transient overflows that returned before checking are caught.
   - `stack::soft_check() -> u32` (`@asm_fn` reading live `sp`) is a fast
     non-fatal check returning `0` when OK (or unregistered) and a non-zero
-    status code on overflow (`sp < low + 4`), clobbered canary (`*low !=
-    CANARY`), or underflow (`sp > high`)—used directly by Tier-1 unit tests.
+    status code on overflow (`sp < start + 4`), clobbered canary (`*start !=
+    CANARY`), or underflow (`sp > end`)—used directly by Tier-1 unit tests.
   - `stack::check()` calls `soft_check()` and fails fatally on non-zero
     status: traps (`ebreak`) in BIOS/DOS, or invokes a fatal-exit handler
     returning cleanly to DOS in a DOS executable (via an optional fault
@@ -601,13 +602,13 @@ stacks and ergonomic, type-safe heap / arena allocation.
     scope alignment semantics and `@place` behavior).
   - Add conformance tests in `midway/tests/`.
   - Implement in `midway/python/midway_core/`.
-- [ ] **Oasis32 `lib/stack/stack.mw` & Tier-1 unit tests (`stack_test.mw`):**
-  - Implement `stack::set_bounds(low, high)` (with `*low` canary),
-    `stack::soft_check() -> u32` (overflow, underflow, canary clobber; 0 when
-    unregistered), fatal `stack::check()` (BIOS/DOS trap vs. DOS-exe clean
-    fatal exit), and `stack::used()`/`stack::avail()` + host/hardware Tier-1
-    tests.
-- [ ] **Oasis32 `lib/heap/heap.mw` & Tier-1 unit tests (`heap_test.mw`):**
+- [x] **Oasis32 `lib/stack/stack.mw` & Tier-1 unit tests (`stack_test.mw`):**
+  - Implement `stack::set_bounds(start, end)` (half-open `[start, end)` with
+    `*start` canary), `stack::soft_check() -> u32` (overflow, underflow,
+    canary clobber; 0 when unregistered), fatal `stack::check()` (BIOS/DOS trap
+    vs. DOS-exe clean fatal exit), and `stack::used()`/`stack::avail()` +
+    host/hardware Tier-1 tests.
+- [x] **Oasis32 `lib/heap/heap.mw` & Tier-1 unit tests (`heap_test.mw`):**
   - Implement K&R address-ordered coalescing free-list allocator calling
     `stack::check()` as a best-effort guard in `alloc`/`free`, fatal default
     on OOM/corrupt-free + soft/testable variants + host/hardware Tier-1 tests.
