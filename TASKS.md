@@ -513,13 +513,19 @@ bare-metal by default (zero runtime cost) or explicitly enable bounds-checked
 stacks and ergonomic, type-safe heap / arena allocation.
 
 ### Settled Design
-- **Opt-in stack bounds checking (`--stack-check`):**
-  - Off by default (zero overhead in tight builds like 64 KB DOS).
-  - When enabled, `@fn` frame prologues check `sp` against a minimal structural
-    runtime contract (`stack::limit` / `stack::overflow` trap).
-  - `stack::set_limit(low_addr)` / `stack::set_size(bytes)` configures only the
-    lower bound (safe to call from inside `@fn` without relocating an active
-    stack top).
+- **Explicit stack bounds library (`lib/stack/stack.mw`):**
+  - `stack::set_bounds(low, high)` records the valid stack address range
+    (e.g., `stack::set_bounds(memmap::stack::start, memmap::stack::end)`)
+    without moving `sp`; optionally writes a canary word at `*low`.
+  - `stack::check()` (`@asm_fn` reading live `sp`) is a fast no-op if bounds
+    were never registered, and traps cleanly (e.g., optional fault callback or
+    `ebreak` caught by BIOS `trap_fault` / `rv32_sim`) on overflow (`sp < low`
+    or clobbered canary) or underflow (`sp > high`).
+  - Zero compiler changes required; callers can invoke `stack::check()` at
+    convenient checkpoints (deep recursion, main loops), and `heap::alloc` /
+    `heap::free` call `stack::check()` automatically as a best-effort guard.
+  - Optional future compiler flag `--stack-check` (auto-inserting bounds checks
+    in `@fn` prologues) deferred to the end of the task list.
 - **One-way implicit `*T -> *void` coercion (Midway Plus):**
   - Allows passing any `*T` to `heap::free(ptr: *void)` (and other generic
     `*void` APIs) with zero casts, while continuing to forbid implicit
@@ -556,8 +562,8 @@ stacks and ergonomic, type-safe heap / arena allocation.
     so the emitted payload and virtual RAM regions come from one single source of
     truth, with compile-time `[E404]` / `@assert memmap::heap::size >= MIN_HEAP`
     overflow checks.
-  - Startup binds `stk::set_limit(memmap::stack::start)` (safely pinning the
-    floor at the heap/stack boundary regardless of `argv` size at `tpa::end`)
+  - Startup binds `stk::set_bounds(memmap::stack::start, memmap::stack::end)`
+    (safely pinning the stack window regardless of `argv` size at `tpa::end`)
     and `heap::init(memmap::heap::start, memmap::heap::end)`.
 - **Non-goal:** `stacknew` / `alloca` dropped (fixed-size stack objects already
   work via `let x: T;`; runtime-sized `alloca` would require frame-pointer mode
@@ -571,12 +577,18 @@ stacks and ergonomic, type-safe heap / arena allocation.
     multiple allocators in one file, type errors on missing/mismatched `alloc`,
     implicit `*T -> *void` and rejected `*void -> *T`).
   - Implement in `midway/python/midway_plus/`.
+- [ ] **Oasis32 `lib/stack/stack.mw` & Tier-1 unit tests (`stack_test.mw`):**
+  - Implement `stack::set_bounds(low, high)`, `stack::check()` (overflow,
+    underflow, optional bottom canary; no-op when unregistered), and
+    `stack::used()`/`stack::avail()` + host/hardware Tier-1 tests.
 - [ ] **Oasis32 `lib/heap/heap.mw` & Tier-1 unit tests (`heap_test.mw`):**
-  - Implement coalescing free-list allocator + host/hardware Tier-1 tests.
-- [ ] **Opt-in `--stack-check` prologue bounds checking & `lib/stack/stack.mw`:**
-  - Spec `--stack-check` flag and `stack::limit` / `stack::overflow` contract,
-    add `.mwtest` coverage, and implement in `midway/python/midway_plus/`.
+  - Implement K&R address-ordered coalescing free-list allocator calling
+    `stack::check()` as a best-effort guard in `alloc`/`free` + host/hardware
+    Tier-1 tests.
 - [ ] **Adopt unified `memmap` layout in `dos.mw` & representative Oasis32 programs:**
   - Add `dos::dos_ram` / `dos::tpa` virtual scopes to `dos.mw` and convert
     representative DOS executables / boot images to the unified `memmap`
     pattern (`memmap::app`, `memmap::bss`, `memmap::heap`, `memmap::stack`).
+- [ ] **(Optional / Future) Compiler `--stack-check` prologue bounds checking:**
+  - Automatically emit `stack::check()` (or inline `sp` bounds check) in `@fn`
+    prologues when `--stack-check` is enabled.
