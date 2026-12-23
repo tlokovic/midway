@@ -443,10 +443,13 @@ and real hardware behavior before freezing the spec for self-hosting.
     `run_mw_tests.py` & `mw_test_suite.mw`) and `fontedit` (`fontedit.mw`
     using `@incbin "sample_text.txt"`), completing the 100% Midway `mw_dos`
     install bundle.
-- [ ] **Port `itty` (`itty/oasis32/`) to Midway:**
-  - Port the Oasis32 `itty` implementation to Midway Plus and confirm 100%
-    compliance against `itty/itty_tests.txt` on hardware (and host-side for
-    pure logic tests).
+- [ ] **Port `itty` (`itty/oasis32/`) to Midway (straight-across Core port):**
+  - Straight-across raw assembly port to Midway Core (using Midway's layout
+    directives, no need to rewrite to `@fn` or `@asm_fn` — can match the
+    `gas`/`ld` layout for easy bit-for-bit verification if helpful). Goal is
+    solely to get `itty` off `gas`/`ld`, not to modernize it.
+  - Confirm 100% compliance against `itty/itty_tests.txt` on hardware (and
+    host-side for pure logic tests).
 - [ ] **Retire `gas`/`ld` toolchain (once soaked; independent of Stage 3):**
   - After BIOS, DOS, tools, `test_suite`, and `itty` have soaked on hardware,
     remove legacy `.S`/`.ld.S` sources and `gas`/`ld` CMake build plumbing.
