@@ -410,9 +410,39 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Simplify the explicit `@use` lists in `Oasis32/lib/dos/dos_util.mw` and
     `Oasis32/lib/oafs/oafs.mw` back to `@use core::*; @use code::*` /
     `@use extra::*; @use code::*` and re-verify `mw_host_tests` + `mw_dos_bundle`.
-- [ ] **Port DOS tools (`disks/dos/install/`, `/dos/bin/*`) to Midway:**
-  - Port DOS-installed utilities to Midway Plus using strictly the public BIOS
-    and DOS ABIs (`include/midway/`).
+- [x] **Port DOS tools — Wave 1: `dos_syscalls.mw`, `memmap` docs, `mw_dos` bundle & 11 simple/wrapper tools:**
+  - Document the canonical unified `memmap` layout pattern in
+    `Oasis32/docs/helpfiles/memmap.txt` and `midway/docs/GasToMidway.md`.
+  - Add `Oasis32/include/midway/dos_syscalls.mw` (typed `@asm_fn` wrappers
+    for `dos::*` syscalls, mirroring `bios_syscalls.mw`).
+  - Upgrade `disks/dos/install/cls/cls.mw` to Midway Plus + unified `memmap`.
+  - Port the 8 thin `dos_util_run_tool` wrappers (`cat`, `cp`, `ls`, `mkdir`,
+    `mv`, `rm`, `rmdir`, `touch`) plus `df` and `serialstat`, keeping `.mw`
+    ports adjacent to `.S` in `disks/dos/install/<tool>/` and using the
+    simple unified `memmap` (`app`, optional `bss`, `stack`, `@assert`
+    headroom; no forced `lib/stack`).
+  - Give `mw_dos` its own `_MW_DOS_INSTALL_FILES` / `_MW_DOS_INSTALL_DEPENDS`
+    bundle list in `disks/dos/CMakeLists.txt` (omitting `page`, starting with
+    Wave 1 `mw_*` tools + remaining legacy `.S` tools, replacing one by one
+    as later waves land).
+- [ ] **Port DOS tools — Wave 2: File, archive, font & transfer utilities (`help`, `font`, `pack`, `unpack`, `dl`, `ul`):**
+  - Port `help`, `font`, `pack`, `unpack`, `dl`, and `ul` to Midway Plus
+    using strictly public BIOS/DOS ABIs and unified `memmap`, and switch
+    `mw_dos` bundle entries to `mw_*`.
+- [ ] **Port DOS tools — Wave 3: `er` (+ `er_parse` Tier-1 tests) & `serialterm`:**
+  - Port `er` (`er.mw`, `er_parse.mw`, `er_parse_test.mw` wired into
+    `run_mw_tests.py` & `mw_test_suite.mw`) and `serialterm` (`serialterm.mw`),
+    and switch `mw_dos` bundle entries to `mw_*`.
+  - *(Note: `page` is retired and intentionally not ported — `ed` supersedes
+    it; before `gas`/`ld` retirement, optionally review `page_layout.S` to
+    decide whether its word-wrap routine is worth salvaging or leaving in
+    git history.)*
+- [ ] **Port DOS tools — Wave 4: Full-screen editors (`ed` + 3 Tier-1 test suites, `fontedit`):**
+  - Port `ed` (`ed.mw`, `ed_view.mw`, `ed_ui.mw`, `ed_state.mw` +
+    `ed_view_test.mw`, `ed_ui_test.mw`, `ed_state_test.mw` wired into
+    `run_mw_tests.py` & `mw_test_suite.mw`) and `fontedit` (`fontedit.mw`
+    using `@incbin "sample_text.txt"`), completing the 100% Midway `mw_dos`
+    install bundle.
 - [ ] **Port `itty` (`itty/oasis32/`) to Midway:**
   - Port the Oasis32 `itty` implementation to Midway Plus and confirm 100%
     compliance against `itty/itty_tests.txt` on hardware (and host-side for
