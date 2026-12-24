@@ -443,7 +443,7 @@ and real hardware behavior before freezing the spec for self-hosting.
     `run_mw_tests.py` & `mw_test_suite.mw`) and `fontedit` (`fontedit.mw`
     using `@incbin "sample_text.txt"`), completing the 100% Midway `mw_dos`
     install bundle.
-- [ ] **Cleanup: Retire redundant `*_OFF_*` / `*_SIZE` constants & struct-comment noise (bit-identical):**
+- [x] **Cleanup: Retire redundant `*_OFF_*` / `*_SIZE` constants & struct-comment noise (bit-identical):**
   - Audit Midway modules across Oasis32 for `*_OFF_*` and `*_SIZE` constants
     that duplicate `@struct` layouts, replacing call sites with `@offsetof` /
     `offsetof` and `@sizeof` / `sizeof`.
