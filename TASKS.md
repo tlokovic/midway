@@ -457,13 +457,57 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Verify 100% bit-identical output across all rebuilt Midway binaries
     (`mw_bios`, `mw_dos`, `mw_test_suite`, all `mw_*` DOS tools) and all
     host Tier-1 tests.
-- [ ] **Port `itty` (`itty/oasis32/`) to Midway (straight-across Core port):**
-  - Straight-across raw assembly port to Midway Core (using Midway's layout
-    directives, no need to rewrite to `@fn` or `@asm_fn` — can match the
-    `gas`/`ld` layout for easy bit-for-bit verification if helpful). Goal is
-    solely to get `itty` off `gas`/`ld`, not to modernize it.
-  - Confirm 100% compliance against `itty/itty_tests.txt` on hardware (and
-    host-side for pure logic tests).
+- [ ] **Port `itty` (`itty/oasis32/`) — Wave 1: `itty_core` + host Tier-1 unit tests (straight-across Midway Core port):**
+  - **Conventions for all 4 `itty` waves:**
+    - Straight-across raw assembly port to Midway Core (using Midway's layout
+      directives; no rewrite to `@fn` or `@asm_fn`). Goal is solely to get
+      `itty` off `gas`/`ld`, not to modernize it.
+    - **Coexistence:** Keep all existing `.S`/`.h` files and `gas`/`ld` CMake
+      targets intact in `itty/oasis32/` (they will be moved to a `legacy/`
+      folder later for temporary cross-referencing). Place `.mw` ports
+      adjacent to `.S` files and add parallel `mw_*` CMake targets in
+      `itty/oasis32/CMakeLists.txt` (including `Oasis32/cmake/midway.cmake`).
+    - **OAFS/glob ABI bridge (`itty_abi_shim.mw`):** Legacy `itty` `.S` code
+      calls the old `gas` multi-register-return signatures (`a1..a3` returns)
+      of `oafs_dir_open`, `oafs_dir_read`, `oafs_file_stat`, `oafs_file_tell`,
+      `oafs_file_seek`, and `glob_next`, whereas Oasis32's Midway libraries
+      (`lib/oafs/oafs.mw`, `lib/glob/glob_walk.mw`) take nullable out-pointer
+      structs (`*OafsInfo`, `*u32`, `*GlobMatchInfo`). Provide a small raw-asm
+      shim module translating those ~6 calls so `itty` assembly ports straight
+      across with minimal register churn.
+  - **Wave 1 deliverables:**
+    - Port the 4 `core/include/` headers (`itty_{bc,comp,val,vm}.h` -> `.mw`)
+      and all 11 `core/src/itty_*.S` modules (`gc`, `map`, `arith`, `lex`,
+      `comp_tbl`, `parse`, `compile`, `vm`, `imod`, `stdlib`, `err`; ~11.8K
+      lines) straight-across to Midway Core `.mw`.
+    - Port the 5 pure-RAM unit test suites (`ittytest/itty_{arith,gc,lex,compile,vm}_test.S`
+      -> `.mw`) and run them on host via `midway/python/rv32_sim.py` (using
+      `test_harness.mw` + host sink) to verify `itty_core` before hardware.
+- [ ] **Port `itty` (`itty/oasis32/`) — Wave 2: `mw_itty_vm_stub` & `mw_ittyc`:**
+  - Add `itty_abi_shim.mw` for the OAFS multi-return bridge.
+  - Port `vm_stub/itty_vm_stub.S` -> `itty_vm_stub.mw` and `ittyc/ittyc.S` ->
+    `ittyc.mw` using the canonical unified `memmap` layout (`dos::memmap::tpa`
+    + `@inst oaex::exe_file(...)`).
+  - Wire `mw_itty_vm_stub-oasis32-exe` and `mw_ittyc-oasis32-exe` into
+    `itty/oasis32/CMakeLists.txt` and verify clean builds.
+- [ ] **Port `itty` (`itty/oasis32/`) — Wave 3: PIC `.imod` native modules (all 8 + `test_imod`):**
+  - Add a Midway `.imod` build helper in `itty/oasis32/cmake/imod.cmake`
+    (assembling `@at 0` Midway Core/Plus modules to `mw_<name>.imod`, verifying
+    valid `"IMOD"` header, zero `.bss`, and zero absolute-address relocations;
+    note Midway Core `la` emits PC-relative `auipc+addi`, so `@at 0` modules
+    with no absolute-pointer tables in `.rodata` are naturally PIC).
+  - Port `bindings/itty_ext.S` + all 8 `bindings/itty_mod_{time,dos,misc,input,video,draw,rand,file}.S`
+    (linking `lib/oafs`, `lib/path`, `lib/strings`, `lib/draw`, `lib/rand`
+    + `itty_abi_shim.mw` where needed) and `ittytest/test_imod.S` -> `.mw`.
+- [ ] **Port `itty` (`itty/oasis32/`) — Wave 4: `mw_ittytest` & `mw_itty_installer` + hardware sign-off:**
+  - Port `ittytest/{ittytest,test_sink_dos,itty_imod_test,itty_conformance}.S`
+    -> `.mw` (embedding `mw_test_imod.imod` via `@incbin`).
+  - Wire `mw_ittytest-oasis32-exe`, `mw_itty_installer-oasis32-exe` (packing
+    `mw_ittyc`, `mw_itty_vm_stub`, `mw_ittytest`, all 8 `mw_*.imod`, tests,
+    and helpfiles with `mw_unpack.oasis32-exe`), and `send_mw_itty_installer-oasis32-exe`
+    in `itty/oasis32/CMakeLists.txt`.
+  - Confirm 100% compliance against `itty/itty_tests.txt` and all `.ittytest`
+    suites on real Oasis32 hardware.
 - [ ] **Retire `gas`/`ld` toolchain (once soaked; independent of Stage 3):**
   - After BIOS, DOS, tools, `test_suite`, and `itty` have soaked on hardware,
     remove legacy `.S`/`.ld.S` sources and `gas`/`ld` CMake build plumbing.
