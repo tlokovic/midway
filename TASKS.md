@@ -457,7 +457,7 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Verify 100% bit-identical output across all rebuilt Midway binaries
     (`mw_bios`, `mw_dos`, `mw_test_suite`, all `mw_*` DOS tools) and all
     host Tier-1 tests.
-- [ ] **Port `itty` (`itty/oasis32/`) — Wave 1: `itty_core` + host Tier-1 unit tests (straight-across Midway Core port):**
+- [x] **Port `itty` (`itty/oasis32/`) — Wave 1: `itty_core` + host Tier-1 unit tests (straight-across Midway Core port):**
   - **Conventions for all 4 `itty` waves:**
     - Straight-across raw assembly port to Midway Core (using Midway's layout
       directives; no rewrite to `@fn` or `@asm_fn`). Goal is solely to get
@@ -479,27 +479,36 @@ and real hardware behavior before freezing the spec for self-hosting.
     - Port the 4 `core/include/` headers (`itty_{bc,comp,val,vm}.h` -> `.mw`)
       and all 11 `core/src/itty_*.S` modules (`gc`, `map`, `arith`, `lex`,
       `comp_tbl`, `parse`, `compile`, `vm`, `imod`, `stdlib`, `err`; ~11.8K
-      lines) straight-across to Midway Core `.mw`.
+      lines) straight-across to Midway Core `.mw` (keeping all 11 modules as
+      independent `@at ?` `code` scopes exporting only their `.global` symbols
+      for selective `@place` in `mw_ittyc` vs. `mw_itty_vm_stub`, and placing
+      `_itty_next_obj_id` as `@u32 1` directly inside `itty_gc::code`).
     - Port the 5 pure-RAM unit test suites (`ittytest/itty_{arith,gc,lex,compile,vm}_test.S`
-      -> `.mw`) and run them on host via `midway/python/rv32_sim.py` (using
+      -> `.mw`, preserving `itty_vm_test.mw`'s reuse of `comp_test_out` /
+      `comp_test_scratch` from `itty_compile_test.mw`) and add
+      `itty/oasis32/tools/run_mw_tests.py` to run them on host via
+      `midway/python/rv32_sim.py` (`--opt size` and `--opt basic`, using
       `test_harness.mw` + host sink) to verify `itty_core` before hardware.
-- [ ] **Port `itty` (`itty/oasis32/`) — Wave 2: `mw_itty_vm_stub` & `mw_ittyc`:**
-  - Add `itty_abi_shim.mw` for the OAFS multi-return bridge.
+- [x] **Port `itty` (`itty/oasis32/`) — Wave 2: `mw_itty_vm_stub` & `mw_ittyc`:**
+  - Add `itty_abi_shim.mw` (`oafs_shim`, `path_shim`, `glob_shim` scopes) for
+    the OAFS, `path_next_component`, and `glob_next` multi-return bridge.
   - Port `vm_stub/itty_vm_stub.S` -> `itty_vm_stub.mw` and `ittyc/ittyc.S` ->
     `ittyc.mw` using the canonical unified `memmap` layout (`dos::memmap::tpa`
     + `@inst oaex::exe_file(...)`).
   - Wire `mw_itty_vm_stub-oasis32-exe` and `mw_ittyc-oasis32-exe` into
     `itty/oasis32/CMakeLists.txt` and verify clean builds.
-- [ ] **Port `itty` (`itty/oasis32/`) — Wave 3: PIC `.imod` native modules (all 8 + `test_imod`):**
-  - Add a Midway `.imod` build helper in `itty/oasis32/cmake/imod.cmake`
-    (assembling `@at 0` Midway Core/Plus modules to `mw_<name>.imod`, verifying
-    valid `"IMOD"` header, zero `.bss`, and zero absolute-address relocations;
-    note Midway Core `la` emits PC-relative `auipc+addi`, so `@at 0` modules
-    with no absolute-pointer tables in `.rodata` are naturally PIC).
-  - Port `bindings/itty_ext.S` + all 8 `bindings/itty_mod_{time,dos,misc,input,video,draw,rand,file}.S`
+- [x] **Port `itty` (`itty/oasis32/`) — Wave 3: PIC `.imod` native modules (all 8 + `test_imod`):**
+  - Add a Midway `.imod` build helper (`itty_add_midway_imod`) in
+    `itty/oasis32/cmake/imod.cmake` and `--raw` verification mode in
+    `cmake/verify_imod.py` (assembling `@at 0` Midway Core/Plus modules to
+    `mw_<name>.imod` and verifying valid `"IMOD"` header, 16-byte alignment,
+    and entry offsets).
+  - Port all 8 `bindings/itty_mod_{time,dos,misc,input,video,draw,rand,file}.S`
     (linking `lib/oafs`, `lib/path`, `lib/strings`, `lib/draw`, `lib/rand`
-    + `itty_abi_shim.mw` where needed) and `ittytest/test_imod.S` -> `.mw`.
-- [ ] **Port `itty` (`itty/oasis32/`) — Wave 4: `mw_ittytest` & `mw_itty_installer` + hardware sign-off:**
+    + `itty_abi_shim.mw` where needed; legacy monolithic `bindings/itty_ext.S`
+    is unused/superseded by `.imod` and intentionally skipped) and
+    `ittytest/test_imod.S` -> `.mw`.
+- [x] **Port `itty` (`itty/oasis32/`) — Wave 4: `mw_ittytest` & `mw_itty_installer` + hardware sign-off:**
   - Port `ittytest/{ittytest,test_sink_dos,itty_imod_test,itty_conformance}.S`
     -> `.mw` (embedding `mw_test_imod.imod` via `@incbin`).
   - Wire `mw_ittytest-oasis32-exe`, `mw_itty_installer-oasis32-exe` (packing
@@ -580,6 +589,11 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     worth adding, or if Midway Plus's auto-NUL `@fn` strings suffice.
   - Support array literal initializers (`[1, 2, 3]`) for inner `@fn` `static`
     (and optionally stack `let`) declarations, matching outer `@static`.
+  - Support by-value struct assignment (`a = b`, lowering to word/byte copy)
+    and evaluate by-value struct passing/returning.
+  - Evaluate unifying `@sizeof`/`sizeof` & `@offsetof`/`offsetof` sigils and
+    smoothing narrow-integer shift/bit-mask ergonomics (e.g. untyped `1 << n`
+    inference).
 - [ ] **Midway-idiomatic Oasis32 repository layout (after `gas`/`ld` retirement):**
   - Reorganize Oasis32 around subsystem `public/` vs. `private/` boundaries
     (enforced strictly by `-I`, with `/lib/` on Oasis32 packaged from
