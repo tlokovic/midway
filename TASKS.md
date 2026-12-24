@@ -518,14 +518,17 @@ and real hardware behavior before freezing the spec for self-hosting.
   - Confirm 100% compliance against `itty/itty_tests.txt` and all `.ittytest`
     suites on real Oasis32 hardware.
 - [ ] **Port remaining non-DOS boot images (`Oasis32/disks/`):**
-  - Port the remaining 6 standalone boot images (`churn_vram`, `video_disable`,
-    `hardware_demo`, `paint_demo`, `drawrand`, and `golfpaint`) to Midway
-    with coexisting `mw_*` targets in their `CMakeLists.txt` files using
-    strictly public BIOS/lib ABIs (`bios.mw`, `bios_syscalls.mw`, `devices.mw`,
-    `oa32.mw`, `lib/`).
-  - For `golfpaint`, also port its 3 pure-logic modules and Tier-1 unit tests
-    (`sprite_fb_repulsion`, `ball_physics`, `gfp_format`) and wire them into
-    `tools/run_mw_tests.py` and `disks/test_suite/mw_test_suite.mw`.
+  - Port the remaining 5 standalone boot images (`churn_vram`, `video_disable`,
+    `hardware_demo`, `paint_demo`, and `drawrand`) plus `mw_paint` (DOS
+    executable sharing `paint_core.mw` with `mw_paint_demo`) to Midway Plus
+    `@fn`s by default (with `@asm_fn` for `churn_vram`'s tight VRAM flood loop)
+    and coexisting `mw_*` targets in their `CMakeLists.txt` files using
+    strictly public BIOS/DOS/lib ABIs (`bios.mw`, `bios_syscalls.mw`,
+    `devices.mw`, `keycodes.mw`, `oa32.mw`, `oaex.mw`, `lib/`).
+  - Add `text_get_cursor_pos(out_col: *u32, out_row: *u32)` to
+    `include/midway/bios_syscalls.mw` for `hardware_demo`.
+  - (`golfpaint` and its 3 pure-logic modules + Tier-1 tests are already
+    ported and wired into `tools/run_mw_tests.py` and `mw_test_suite.mw`.)
   - Verify all migrated images build cleanly and run on real Oasis32 hardware.
 - [ ] **Retire `gas`/`ld` toolchain (once soaked; independent of Stage 3):**
   - After BIOS, DOS, tools, `test_suite`, and `itty` have soaked on hardware,
