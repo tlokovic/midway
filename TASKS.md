@@ -91,6 +91,10 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     - Paths starting with `/` resolve as **absolute paths** (never searching library paths).
     - Bare paths (no leading `./`, `../`, or `/`, e.g. `"oafs.mwi"`, `"bios/bios.mwi"`, `"dos/default.font"`) resolve **strictly via the library search path** (never checking the containing file's directory).
     - On Oasis32 (`mwa`/`mwc`), built-in default search path is `/lib`, then `/dos/lib`. On host (`mw_core.py`/`mw_plus.py`), read `MIDWAY_PATH` env var (OS path-list separator) with optional `-I` prepended for overrides.
+  - **Parallel build tree via `WORKSPACE` sentinel (default `--out-dir`):**
+    - When `--out-dir` is not explicitly passed, walk upward from `dirname(entry.mw)` looking for a `WORKSPACE` sentinel file.
+    - If found at `<ws_root>`, resolve relative `@output` paths against `<ws_root>/build/<rel_dir>` (creating directories as needed); otherwise default to `dirname(entry.mw)`.
+    - Explicit `--out-dir` always overrides. In two-stage `mw_plus`/`mwc`, resolve `WORKSPACE` from the original `entry.mw` before invoking Stage B (`mw_core`/`mwa`).
   - **Built-in dirty checking & `-f` / `--force`:**
     - Default behavior of `mw_core` and `mw_plus`: fast syntactic pre-scan of `entry.mw` and transitive `@import`s (skipping `@fn`/`@asm_fn` bodies) to collect all inputs (`entry`, `@import`, literal `@incbin`) and `@output`s, with conservative fallback to full build on non-literal or missing `@incbin`.
     - If all `@output` files exist and `min(mtime(outputs)) > max(mtime(inputs))`, print `<entry>: Nothing to do` and exit `0`.
