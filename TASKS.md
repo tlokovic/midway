@@ -86,6 +86,11 @@ Items surfaced while road-testing Midway Core on real Oasis32 targets:
     - Importable modules must end in `.mwi` (explicit extension in `@import "foo.mwi"`), cannot be passed as the CLI entry point, and are prohibited from containing `@output` (`[E415]`).
     - Wrong extension on entry or `@import` is `[E311]`.
     - Make `@output` strictly static (file top-level only, forbidden inside `@if` and `@tmpl` `[E501]`, matching `@import`) so the entire file I/O graph is statically discoverable without constant evaluation.
+  - **Strict `@import` & `@incbin` path resolution & library search path (`MIDWAY_PATH`):**
+    - Paths starting with `./` or `../` resolve **strictly relative to the containing file's directory** (never searching library paths).
+    - Paths starting with `/` resolve as **absolute paths** (never searching library paths).
+    - Bare paths (no leading `./`, `../`, or `/`, e.g. `"oafs.mwi"`, `"bios/bios.mwi"`, `"dos/default.font"`) resolve **strictly via the library search path** (never checking the containing file's directory).
+    - On Oasis32 (`mwa`/`mwc`), built-in default search path is `/lib`, then `/dos/lib`. On host (`mw_core.py`/`mw_plus.py`), read `MIDWAY_PATH` env var (OS path-list separator) with optional `-I` prepended for overrides.
   - **Built-in dirty checking & `-f` / `--force`:**
     - Default behavior of `mw_core` and `mw_plus`: fast syntactic pre-scan of `entry.mw` and transitive `@import`s (skipping `@fn`/`@asm_fn` bodies) to collect all inputs (`entry`, `@import`, literal `@incbin`) and `@output`s, with conservative fallback to full build on non-literal or missing `@incbin`.
     - If all `@output` files exist and `min(mtime(outputs)) > max(mtime(inputs))`, print `<entry>: Nothing to do` and exit `0`.
