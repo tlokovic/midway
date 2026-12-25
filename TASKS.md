@@ -80,6 +80,18 @@ and self-host on Oasis32.
 
 Items surfaced while road-testing Midway Core on real Oasis32 targets:
 
+- [ ] **`.mw` / `.mwi` module split & built-in dirty checking (`mw_core`, `mw_plus`, `helpfiles/`, `errors.txt`, `tests/`):**
+  - **File-role distinction (case-sensitive extensions):**
+    - Entry points must end in `.mw` (including lowered `.core.mw`), cannot be `@import`ed, and must declare `>= 1` `@output` (`[E416]`).
+    - Importable modules must end in `.mwi` (explicit extension in `@import "foo.mwi"`), cannot be passed as the CLI entry point, and are prohibited from containing `@output` (`[E415]`).
+    - Wrong extension on entry or `@import` is `[E311]`.
+    - Make `@output` strictly static (file top-level only, forbidden inside `@if` and `@tmpl` `[E501]`, matching `@import`) so the entire file I/O graph is statically discoverable without constant evaluation.
+  - **Built-in dirty checking & `-f` / `--force`:**
+    - Default behavior of `mw_core` and `mw_plus`: fast syntactic pre-scan of `entry.mw` and transitive `@import`s (skipping `@fn`/`@asm_fn` bodies) to collect all inputs (`entry`, `@import`, literal `@incbin`) and `@output`s, with conservative fallback to full build on non-literal or missing `@incbin`.
+    - If all `@output` files exist and `min(mtime(outputs)) > max(mtime(inputs))`, print `<entry>: Nothing to do` and exit `0`.
+    - Add `-f` / `--force` to bypass dirty checking; `--emit-core` and `--emit-expanded` implicitly bypass dirty checking; if `--depfile` is missing/stale, fall through to rebuild.
+    - Keep `--depfile` as standard Make/Ninja `.d` format for now (defer any `--print-deps` dry-run format until `build.py`).
+  - **Follow-on migration:** Update `midway/tests/*.mwtest` fixtures, `Oasis32` (renaming libraries/submodules/`*_test` to `.mwi`), and `itty/oasis32` once the spec and Python compiler land.
 - [ ] **Layout map & size report (`--map` / `--size`):** Emit scope addresses,
   byte sizes, and RAM slack summary from `mw_core.py` (bringing build-report
   parity with `gas`/`ld`'s `.map` and `.size.txt`).
