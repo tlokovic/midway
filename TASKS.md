@@ -52,7 +52,31 @@ and design rationale, see `docs/Architecture.md` and
 
 ---
 
-## STAGE3_OASIS32: Native Oasis32 Compiler & Self-Hosting (`oasis32/`)
+## FILE_MANAGEMENT: Self-Describing Modules, Path Resolution & Parallel Build Trees
+
+Prerequisite for `OASIS32_NATIVE_MIDWAY`: make `.mw` programs self-describing build units with zero `-I` scaffolding and identical source/build layout on host and Oasis32.
+
+### Tasks
+- [ ] **`.mw` / `.mwi` module split & static `@output` (`helpfiles/`, `errors.txt`, `python/`, `tests/`):**
+  - **File-role distinction (case-sensitive extensions):**
+    - Entry points must end in `.mw` (including lowered `.core.mw`), cannot be `@import`ed, and must declare `>= 1` `@output` (`[E416]`).
+    - Importable modules must end in `.mwi` (explicit extension in `@import "foo.mwi"`), cannot be passed as the CLI entry point, and are prohibited from containing `@output` (`[E415]`).
+    - Wrong extension on entry or `@import` is `[E311]`.
+    - Make `@output` strictly static (file top-level only, forbidden inside `@if` and `@tmpl` `[E501]`, matching `@import`) so the entire file I/O graph is statically discoverable without constant evaluation.
+- [ ] **Strict `@import` & `@incbin` path resolution & library search path (`MIDWAY_PATH`):**
+  - Paths starting with `./` or `../` resolve **relative to the containing file's directory first**, and if not found (and inside a `SOURCEROOT` tree with the normalized path staying within `<src_root>`), fall back to the containing file's corresponding directory under `<src_root>/build/` (allowing `./` and `../` references to generated `.mwi` or binary artifacts without cluttering the source tree). Never searches library paths.
+  - Paths starting with `/` resolve as **absolute paths** (never searching library paths).
+  - Bare paths (no leading `./`, `../`, or `/`, e.g. `"oafs.mwi"`, `"bios/bios.mwi"`, `"dos/default.font"`) resolve **strictly via the library search path** (never checking the containing file's directory).
+  - On Oasis32 (`mwa`/`mwc`), built-in default search path is `/lib`, then `/dos/lib`. On host (`mw_core.py`/`mw_plus.py`), read `MIDWAY_PATH` env var (OS path-list separator) with optional `-I` prepended for overrides.
+- [ ] **Parallel build tree via `SOURCEROOT` sentinel (default `--out-dir`):**
+  - When `--out-dir` is not explicitly passed, walk upward from `dirname(entry.mw)` looking for a `SOURCEROOT` sentinel file.
+  - If found at `<src_root>`, resolve relative `@output` paths against `<src_root>/build/<rel_dir>` (creating directories as needed); otherwise default to `dirname(entry.mw)`.
+  - Explicit `--out-dir` always overrides. In two-stage `mw_plus`/`mwc`, resolve `SOURCEROOT` from the original `entry.mw` before invoking Stage B (`mw_core`/`mwa`).
+- [ ] **Migrate tests & downstream repos:** Update `midway/tests/*.mwtest` fixtures, `Oasis32` (tracked in `Oasis32/TASKS.md` under `REORGANIZE_REPO_AROUND_MIDWAY`), and `itty/oasis32`.
+
+---
+
+## OASIS32_NATIVE_MIDWAY: Native Oasis32 Compiler & Self-Hosting (`oasis32/`)
 
 Write the native Oasis32 Midway Core assembler (`mwa`) and Midway Plus
 front-end (`mwc`) in Midway itself, cross-compile via Python Midway, deploy
@@ -80,27 +104,11 @@ and self-host on Oasis32.
 
 Items surfaced while road-testing Midway Core on real Oasis32 targets:
 
-- [ ] **`.mw` / `.mwi` module split & built-in dirty checking (`mw_core`, `mw_plus`, `helpfiles/`, `errors.txt`, `tests/`):**
-  - **File-role distinction (case-sensitive extensions):**
-    - Entry points must end in `.mw` (including lowered `.core.mw`), cannot be `@import`ed, and must declare `>= 1` `@output` (`[E416]`).
-    - Importable modules must end in `.mwi` (explicit extension in `@import "foo.mwi"`), cannot be passed as the CLI entry point, and are prohibited from containing `@output` (`[E415]`).
-    - Wrong extension on entry or `@import` is `[E311]`.
-    - Make `@output` strictly static (file top-level only, forbidden inside `@if` and `@tmpl` `[E501]`, matching `@import`) so the entire file I/O graph is statically discoverable without constant evaluation.
-  - **Strict `@import` & `@incbin` path resolution & library search path (`MIDWAY_PATH`):**
-    - Paths starting with `./` or `../` resolve **relative to the containing file's directory first**, and if not found (and inside a `SOURCEROOT` tree with the normalized path staying within `<src_root>`), fall back to the containing file's corresponding directory under `<src_root>/build/` (allowing `./` and `../` references to generated `.mwi` or binary artifacts without cluttering the source tree). Never searches library paths.
-    - Paths starting with `/` resolve as **absolute paths** (never searching library paths).
-    - Bare paths (no leading `./`, `../`, or `/`, e.g. `"oafs.mwi"`, `"bios/bios.mwi"`, `"dos/default.font"`) resolve **strictly via the library search path** (never checking the containing file's directory).
-    - On Oasis32 (`mwa`/`mwc`), built-in default search path is `/lib`, then `/dos/lib`. On host (`mw_core.py`/`mw_plus.py`), read `MIDWAY_PATH` env var (OS path-list separator) with optional `-I` prepended for overrides.
-  - **Parallel build tree via `SOURCEROOT` sentinel (default `--out-dir`):**
-    - When `--out-dir` is not explicitly passed, walk upward from `dirname(entry.mw)` looking for a `SOURCEROOT` sentinel file.
-    - If found at `<src_root>`, resolve relative `@output` paths against `<src_root>/build/<rel_dir>` (creating directories as needed); otherwise default to `dirname(entry.mw)`.
-    - Explicit `--out-dir` always overrides. In two-stage `mw_plus`/`mwc`, resolve `SOURCEROOT` from the original `entry.mw` before invoking Stage B (`mw_core`/`mwa`).
-  - **Built-in dirty checking & `-f` / `--force`:**
-    - Default behavior of `mw_core` and `mw_plus`: fast syntactic pre-scan of `entry.mw` and transitive `@import`s (skipping `@fn`/`@asm_fn` bodies) to collect all inputs (`entry`, `@import`, literal `@incbin`) and `@output`s, with conservative fallback to full build on non-literal or missing `@incbin`.
-    - If all `@output` files exist and `min(mtime(outputs)) > max(mtime(inputs))`, print `<entry>: Nothing to do` and exit `0`.
-    - Add `-f` / `--force` to bypass dirty checking; `--emit-core` and `--emit-expanded` implicitly bypass dirty checking; if `--depfile` is missing/stale, fall through to rebuild.
-    - Keep `--depfile` as standard Make/Ninja `.d` format for now (defer any `--print-deps` dry-run format until `build.py`).
-  - **Follow-on migration:** Update `midway/tests/*.mwtest` fixtures, `Oasis32` (renaming libraries/submodules/`*_test` to `.mwi`), and `itty/oasis32` once the spec and Python compiler land.
+- [ ] **Built-in dirty checking & `-f` / `--force` (`mw_core`, `mw_plus`, `mwa`, `mwc`):**
+  - Default behavior: fast syntactic pre-scan of `entry.mw` and transitive `@import`s (skipping `@fn`/`@asm_fn` bodies) to collect all inputs (`entry`, `@import`, literal `@incbin`) and `@output`s, with conservative fallback to full build on non-literal or missing `@incbin`.
+  - If all `@output` files exist and `min(mtime(outputs)) > max(mtime(inputs))`, print `<entry>: Nothing to do` and exit `0`.
+  - Add `-f` / `--force` to bypass dirty checking; `--emit-core` and `--emit-expanded` implicitly bypass dirty checking; if `--depfile` is missing/stale, fall through to rebuild.
+  - Keep `--depfile` as standard Make/Ninja `.d` format for now (defer any `--print-deps` dry-run format until `build.py`).
 - [ ] **Layout map & size report (`--map` / `--size`):** Emit scope addresses,
   byte sizes, and RAM slack summary from `mw_core.py` (bringing build-report
   parity with `gas`/`ld`'s `.map` and `.size.txt`).
