@@ -92,18 +92,27 @@ invoked as `p` on Oasis32).
 - **Extension-to-tool registry & uniform protocol:** A registry maps file
   extensions to their processing tool. Every registered tool supports:
   - **Process:** `<tool> <file>` — runs the build/transformation.
-  - **Inspect (`--depfile` or similar):** statically reports three path sets
-    without doing build work:
+  - **Inspect (`--depfile`):** statically reports one line per `PRE: <path>`,
+    `IN: <path>`, and `OUT: <path>` without doing build work:
     - **Precursors (`PRE`):** ordered list of other *processable files* that
       must be processed before this file runs.
     - **Inputs (`IN`):** files the tool will read when it runs (used for
       staleness checks).
     - **Outputs (`OUT`):** files the tool will produce (resolved into
       `<SOURCEROOT>/build/<rel_dir>`).
-  - **Tolerance for not-yet-generated inputs:** During `--depfile`, if a file
-    declares precursors and an `@import`/`@incbin` target does not yet exist,
-    still emit `PRE` (marking `IN` incomplete/unresolved) rather than
-    hard-failing, so `p` can run precursors first and re-query afterward.
+  - **Best-effort missing-input handling (no "incomplete" flag needed):** If
+    `--depfile` encounters a missing `@import`/`@incbin`, it emits `IN:
+    <path>` without recursing into it and continues collecting all
+    `PRE`/`IN`/`OUT` lines. Because `p` always re-runs `--depfile` after
+    precursors run (a rebuilt precursor may change a generated `.mwi`'s
+    transitive imports), no separate "incomplete" marker is needed; if an
+    `IN` is still missing after all precursors are in `visited`, `p` treats
+    the target as stale and invokes `<tool> <file>` so the tool emits its
+    authoritative diagnostic with exact file/line info.
+  - **No in-tool dirty checking:** Individual tools (`mwc`/`mwa`, etc.)
+    always run unconditionally when invoked directly; all dirty checking
+    lives in `p` (so `mwc foo.mw` is a forced build, while `p foo.mw` is
+    incremental).
 - **Midway `@pre` directive:** Add an ordered, strictly static top-level
   `@pre "<path>"` directive (forbidden inside `@if`/`@tmpl`, matching
   `@import` and `@output`) declaring precursors to process before the `.mw`
@@ -119,10 +128,13 @@ invoked as `p` on Oasis32).
     auto-creating parent directories, and bound to `$var` so `CMD:` stays
     location-independent).
   - `CMD:` command(s) to run once precursors have completed.
-  - **Generated tools:** Codegen binaries built from `.mw` are wrapped by a
-    `.p` file (`PRE: codegen.mw`, `IN $gen: codegen`, `OUT $out: gen.mwi`,
-    `CMD: ...`) rather than requiring arbitrary executables to implement
-    `--depfile`.
+  - **Generated tools & portability:** `.p` files may invoke any command on
+    the current machine, and stay effectively portable when restricted to
+    wrapping helper programs built in the same source tree (e.g., `PRE:
+    codegen.mw`, `IN $gen: codegen`, `OUT $out: gen.mwi`, `CMD: ...`).
+    Helper binaries that aren't RAM-constrained can also optionally implement
+    the `--depfile` (`PRE`/`IN`/`OUT`) protocol directly (via a shared
+    library) to avoid needing a `.p` wrapper.
   - **Phony / aggregator targets:** A `.p` file with zero `OUT:` entries runs
     `CMD:` unconditionally (if present) or acts as a pure dependency-grouping
     target (if `CMD:` is omitted).
@@ -133,51 +145,45 @@ invoked as `p` on Oasis32).
   1. Inspect node -> if unvisited precursors exist, process them in order
      before finalizing the node's full `IN` set.
   2. Re-inspect after precursors complete -> check `all(exists(OUT))` and
-     `min(mtime(OUT)) > max(mtime(IN))` -> run `<tool> <file>` if stale.
+     recency (`min(recency(OUT)) > max(recency(IN))`, using file `mtime` on
+     host and monotonic `mtime_seq` on Oasis32 — see `OAFS_WRITE_SEQ` in
+     `Oasis32/TASKS.md`) -> run `<tool> <file>` if stale.
   - **Rebuild semantics:** Precursors trigger downstream rebuilds indirectly
-    via updated `IN` file timestamps (avoiding unnecessary cascades when
-    outputs are unchanged).
+    via updated `IN` file recency (avoiding unnecessary cascades when outputs
+    are unchanged).
   - **Graph safety:** Track `visited` (deduplicating diamonds) and an `active`
     stack (detecting cycles cleanly).
-- **Oasis32 single-residency execution via `/tmp/cmdqueue` front-insertion:**
-  - Extend DOS `/tmp/cmdqueue` to support **front-insertion (prepend)** of a
-    command block ahead of pending queued commands (a continuation stack /
-    trampoline on disk), plus **abort-on-error** (any non-zero exit flushes
-    `/tmp/cmdqueue` immediately).
-  - Benefits both `mwc -> mwa` chaining (keeping `mwa` immediately after `mwc`
-    inside multi-step queues) and `p`'s recursive continuations (e.g.,
-    prepending `<tool> --depfile target -o /tmp/p_deps` +
-    `p --resume target /tmp/p_deps`, and `p --sub P1` + `p --sub P2` +
-    `p --sub target`).
+- **Oasis32 single-residency execution via `/tmp/cmdqueue`:**
+  - Oasis32 DOS already supports continuation-style prepending with **zero
+    DOS changes**: `dos_cmdq_pop` (`dos/private/disk.mw`) removes the next
+    command and rewrites/truncates `/tmp/cmdqueue` *before* launching it, and
+    `dos_main` (`dos/private/dos_main.mw`) clears `/tmp/cmdqueue` on any
+    non-zero exit status (or `Esc`).
+  - Therefore any program (`mwc` chaining to `mwa`, or `p` scheduling
+    `<tool> --depfile` + `p --resume` or `p --sub P1` + `p --sub P2` +
+    `p --sub target`) can simply read the current `/tmp/cmdqueue`, prepend
+    its commands ahead of any remaining tail, and write it back.
   - Top-level `p <target>` resets `/tmp/p_state` (`visited`/`active`);
     `--sub`/`--resume` invocations read/update it so aborted builds never
     poison subsequent runs.
-
-### Open Questions to Settle Before Implementation
-- Exact `--depfile` output format (structured `PRE`/`IN`/`OUT` manifest vs.
-  compatibility with Make/Ninja `.d` files).
-- Host vs. Oasis32 portability strategy for `.p` `CMD:` lines (Oasis32-native,
-  portable command subset, or platform-specific `.p` variants).
-- OasisFS `mtime` granularity (`>` vs. `>=` / restat behavior when two fast
-  steps finish within the same timestamp tick).
-- Interaction with standalone `mwc`/`mwa` built-in dirty checking (tracked in
-  `POLISH`).
+  - *Caveat:* `dos_cmdq_pop` currently reads at most 1,024 B (`qbuf: [u8;
+    1024]`) and truncates `/tmp/cmdqueue` to that slice; if deep/wide `p`
+    graphs ever approach 1 KB of queued continuations, widen or stream
+    `dos_cmdq_pop`.
 
 ### Tasks
 - [ ] **Spec `@pre` & `--depfile` protocol (`helpfiles/`, `errors.txt`, `tests/`):**
-  - Specify `@pre` syntax, static-only rules, dual-root resolution, and
-    `--depfile` manifest format (including unresolved-input tolerance when
-    precursors are present).
+  - Specify `@pre` syntax, static-only rules, dual-root resolution, and the
+    `PRE:` / `IN:` / `OUT:` line-based `--depfile` format (including
+    best-effort missing-`IN` handling).
 - [ ] **Implement `@pre` & `--depfile` in Midway (`python/`, `oasis32/`):**
-  - Support `@pre` and structured `--depfile` in `mw_plus`/`mw_core` and
-    native `mwc`/`mwa`.
-- [ ] **Extend Oasis32 DOS `/tmp/cmdqueue`:**
-  - Add front-insertion (prepend block) and abort-on-non-zero-exit queue
-    flushing in Oasis32 DOS.
+  - Support `@pre` and `--depfile` in `mw_plus`/`mw_core` and native
+    `mwc`/`mwa`.
 - [ ] **Spec & implement `.p` format, tool registry, and `process` (`p`) driver:**
   - Implement host (`process.py`) and native Oasis32 (`p`) drivers with
     extension registry, `.p` parser, phased precursor elaboration,
-    `/tmp/p_state` cycle/diamond tracking, and continuation scheduling.
+    `/tmp/p_state` cycle/diamond tracking, and `/tmp/cmdqueue` prepend
+    scheduling.
 
 ---
 
@@ -209,11 +215,6 @@ and self-host on Oasis32.
 
 Items surfaced while road-testing Midway Core on real Oasis32 targets:
 
-- [ ] **Built-in dirty checking & `-f` / `--force` (`mw_core`, `mw_plus`, `mwa`, `mwc`):**
-  - Default behavior: fast syntactic pre-scan of `entry.mw` and transitive `@import`s (skipping `@fn`/`@asm_fn` bodies) to collect all inputs (`entry`, `@import`, literal `@incbin`) and `@output`s, with conservative fallback to full build on non-literal or missing `@incbin`.
-  - If all `@output` files exist and `min(mtime(outputs)) > max(mtime(inputs))`, print `<entry>: Nothing to do` and exit `0`.
-  - Add `-f` / `--force` to bypass dirty checking; `--emit-core` and `--emit-expanded` implicitly bypass dirty checking; if `--depfile` is missing/stale, fall through to rebuild.
-  - Keep `--depfile` as standard Make/Ninja `.d` format for now (defer any `--print-deps` dry-run format until `build.py`).
 - [ ] **Layout map & size report (`--map` / `--size`):** Emit scope addresses,
   byte sizes, and RAM slack summary from `mw_core.py` (bringing build-report
   parity with `gas`/`ld`'s `.map` and `.size.txt`).
